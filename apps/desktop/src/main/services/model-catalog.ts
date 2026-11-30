@@ -90,9 +90,17 @@ function persistUpstreamStore(): void {
   }
 }
 
-function hostOf(apiHost: string): string {
+/**
+ * 端点归一键：`origin + pathname`（含协议、端口与路径，去末尾斜杠、小写）。
+ * 不能只用 hostname——本机常并存多个服务（Ollama :11434、vLLM :8000、其它 :8080），同 host 不同端口是
+ * 完全不同的模型服务；有些网关在同一个 host 上用不同路径区分上游，路径也得算上。models.dev 的 api 字段
+ * 多为 `host/v1` 形式，与用户配置里的 baseURL 同构，故同一把尺子两边都能用。
+ */
+function endpointKey(apiHost: string): string {
   try {
-    return new URL(apiHost.trim()).hostname.toLowerCase()
+    const u = new URL(apiHost.trim())
+    const path = u.pathname.replace(/\/+$/, '').toLowerCase()
+    return (u.origin + path).toLowerCase()
   } catch {
     return ''
   }
@@ -103,12 +111,18 @@ function hostOf(apiHost: string): string {
  * 整体替换而非逐条覆盖——这样换了中转 / 上游缩窗后，旧端点或已消失模型的过期值不会残留；
  * 响应里没带窗口字段的模型自然被清掉（回退 models.dev / 内置表）。
  */
+/**
+ * 服务商探针确认响应有效后调用：用本次响应**整体替换**该端点的上游窗口记录。
+ * 整体替换而非逐条覆盖——这样换了中转 / 上游缩窗后，旧端点或已消失模型的过期值不会残留；
+ * 响应里没带窗口字段的模型自然被清掉（回退 models.dev / 内置表）。
+ * 调用方须保证响应是有效的模型清单（结构可识别），解析失败/异常响应不应调这里（见 provider.ts）。
+ */
 export function replaceUpstreamWindows(
   apiHost: string,
   entries: { modelId: string; input: number; context: number; output?: number }[]
 ): void {
-  const host = hostOf(apiHost)
-  if (!host) return
+  const key = endpointKey(apiHost)
+  if (!key) return
   loadUpstreamStore()
   const rec: UpstreamStore[string] = {}
   for (const e of entries) {
@@ -116,16 +130,16 @@ export function replaceUpstreamWindows(
       rec[e.modelId] = { input: e.input, context: e.context, ...(e.output ? { output: e.output } : {}) }
     }
   }
-  upstreamStore[host] = rec
+  upstreamStore[key] = rec
   persistUpstreamStore()
 }
 
 /** 查某端点某模型的上游窗口；查不到返回 undefined。 */
 function upstreamWindow(apiHost: string, modelId: string): Omit<CatalogLimits, 'source'> | undefined {
   loadUpstreamStore()
-  const host = hostOf(apiHost)
-  if (!host) return undefined
-  return upstreamStore[host]?.[modelId]
+  const key = endpointKey(apiHost)
+  if (!key) return undefined
+  return upstreamStore[key]?.[modelId]
 }
 
 // ── models.dev 数据库（保留服务商维度）──────────────────────────────────
@@ -153,12 +167,12 @@ const KNOWN_PROVIDER_HOSTS: Record<string, string> = {
   deepseek: 'api.deepseek.com'
 }
 
-/** host → models.dev 服务商 id 列表（同一 host 可能有多个服务商，如 zhipuai / zhipuai-coding-plan）。 */
+/** 端点归一键 → models.dev 服务商 id 列表（同一端点可能有多个服务商，如 zhipuai / zhipuai-coding-plan）。 */
 const hostToProviders = new Map<string, string[]>()
-/** `providerId/modelId`（小写）→ 该服务商对该模型的声明值。 */
+/** `providerId/modelId`（小写）→ 该服务商对该模型的声明值（完整 input/context/output）。 */
 const catalogByProviderModel = new Map<string, Omit<CatalogLimits, 'source'>>()
-/** 模型 id 末段（小写，去 `provider/` 前缀）→ 跨服务商的输入上限集合（用于保守推断）。 */
-const catalogByTail = new Map<string, number[]>()
+/** 模型 id 末段（小写，去 `provider/` 前缀）→ 跨服务商的完整声明值集合（用于保守推断，保留三字段）。 */
+const catalogByTail = new Map<string, Omit<CatalogLimits, 'source'>[]>()
 
 function indexCatalog(json: unknown): void {
   hostToProviders.clear()
@@ -167,13 +181,15 @@ function indexCatalog(json: unknown): void {
   if (!json || typeof json !== 'object') return
   for (const [pid, provider] of Object.entries(json as Record<string, unknown>)) {
     if (!provider || typeof provider !== 'object') continue
-    // 登记 host → 服务商（库的 api 字段优先，缺失用官方补充表）。
+    // 登记端点 → 服务商（库的 api 字段优先，缺失用官方补充表）。库里的 api 与 KNOWN_PROVIDER_HOSTS
+    // 都是裸 host 或 host/路径，统一过 endpointKey，和用户 baseURL 同构。
     const api = (provider as { api?: unknown }).api
-    const host = typeof api === 'string' ? hostOf(api) : KNOWN_PROVIDER_HOSTS[pid]
-    if (host) {
-      const list = hostToProviders.get(host) ?? []
+    const raw = typeof api === 'string' ? api : KNOWN_PROVIDER_HOSTS[pid] ? `https://${KNOWN_PROVIDER_HOSTS[pid]}` : ''
+    const key = raw ? endpointKey(raw) : ''
+    if (key) {
+      const list = hostToProviders.get(key) ?? []
       if (!list.includes(pid)) list.push(pid)
-      hostToProviders.set(host, list)
+      hostToProviders.set(key, list)
     }
     const models = (provider as { models?: unknown }).models
     if (!models || typeof models !== 'object') continue
@@ -183,7 +199,7 @@ function indexCatalog(json: unknown): void {
       catalogByProviderModel.set(`${pid}/${id.toLowerCase()}`, lim)
       const tail = id.toLowerCase().split('/').pop()!
       const arr = catalogByTail.get(tail) ?? []
-      arr.push(lim.input)
+      arr.push(lim)
       catalogByTail.set(tail, arr)
     }
   }
@@ -194,12 +210,22 @@ function catalogSize(): number {
   return catalogByProviderModel.size
 }
 
+let cacheRestored = false
+let cacheFetchedAt = 0
+
+/**
+ * 从磁盘缓存恢复 models.dev 索引。幂等且惰性——catalogContextWindow 首次查询时也会触发，
+ * 不强依赖 startModelCatalogSync 的调用时序（压缩判定可能早于后台同步完成）。返回缓存的拉取时间。
+ */
 function restoreCache(): number {
+  if (cacheRestored) return cacheFetchedAt
+  cacheRestored = true
   try {
     if (!existsSync(cachePath())) return 0
     const parsed = JSON.parse(readFileSync(cachePath(), 'utf8')) as { fetchedAt?: unknown; data?: unknown }
     indexCatalog(parsed.data)
-    return typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : 0
+    cacheFetchedAt = typeof parsed.fetchedAt === 'number' ? parsed.fetchedAt : 0
+    return cacheFetchedAt
   } catch {
     return 0
   }
@@ -260,21 +286,23 @@ export function startModelCatalogSync(): void {
  * （不同服务商对同名模型开放的上限不同，取小保守，宁可早压不可超窗——超限有报错自愈兜底）。
  */
 function modelsDevWindow(apiHost: string, modelId: string): Omit<CatalogLimits, 'source'> | undefined {
-  const host = hostOf(apiHost)
+  restoreCache() // 惰性恢复磁盘缓存：不强依赖 startModelCatalogSync 时序，幂等
+  const key = endpointKey(apiHost)
   const id = modelId.toLowerCase()
-  // 1) 端点匹配到的服务商，逐个查它对该模型的声明值（同 host 多服务商时取首个命中）。
-  if (host) {
-    for (const pid of hostToProviders.get(host) ?? []) {
+  // 1) 端点匹配到的服务商，逐个查它对该模型的声明值（同端点多服务商时取首个命中）。
+  if (key) {
+    for (const pid of hostToProviders.get(key) ?? []) {
       const hit = catalogByProviderModel.get(`${pid}/${id}`)
       if (hit) return hit
     }
   }
-  // 2) 跨服务商按模型名推断：取末段匹配的最小 input。
+  // 2) 跨服务商按模型名推断：取末段匹配中 input 最小的那条**完整记录**（保留 input/context/output，
+  //    不令 context=input——否则 triggerTokens 会以为没有独立输入上限、再扣一次输出，提前压缩）。
+  //    取小保守：不同服务商对同名模型开放的上限不同，宁可早压不可超窗（超限有报错自愈兜底）。
   const tail = id.split('/').pop()!
   const candidates = catalogByTail.get(tail)
   if (candidates && candidates.length > 0) {
-    const input = Math.min(...candidates)
-    return { input, context: input }
+    return candidates.reduce((min, c) => (c.input < min.input ? c : min))
   }
   return undefined
 }

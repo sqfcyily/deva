@@ -156,17 +156,19 @@ export function learnedOutputBudget(model: LimitModelRef): number | undefined {
 function contextLimitsFor(
   model: LimitModelRef,
   cfg: CompactionCfg = compactionConfig()
-): { input: number; context: number } {
+): { input: number; context: number; output?: number } {
   const userSet = modelOverrides(model.providerId, model.model).contextWindow
   const catalog = catalogContextWindow(model.providerId, model.model, model.baseURL)
   let input: number
   let context: number
+  let output: number | undefined
   if (userSet !== undefined) {
     input = userSet
     context = userSet
   } else if (catalog) {
     input = catalog.input
     context = catalog.context
+    output = catalog.output
   } else {
     const auto = autoContextWindow(model.model, cfg.defaultWindow)
     input = auto
@@ -178,15 +180,34 @@ function contextLimitsFor(
     input = Math.min(input, learned)
     context = Math.min(context, learned)
   }
-  return { input, context }
+  return { input, context, output }
 }
 
-/** 某模型生效的总上下文窗口（展示与压缩保留量用）。语义见 contextLimitsFor。 */
+/**
+ * 某模型生效的供应商声明输出上限（models.dev limit.output / 上游透传），无声明时 undefined。
+ * 供压缩线与实际 max_tokens 共用，保证两者口径一致（见 loop-support.ts 的 wantedOutputBudget）。
+ */
+export function catalogOutputBudget(model: LimitModelRef): number | undefined {
+  return catalogContextWindow(model.providerId, model.model, model.baseURL)?.output
+}
+
+/** 某模型生效的总上下文窗口（压缩保留量 keepTokensFor 的基准）。语义见 contextLimitsFor。 */
 export function contextWindowFor(
   model: LimitModelRef,
   cfg: CompactionCfg = compactionConfig()
 ): number {
   return contextLimitsFor(model, cfg).context
+}
+
+/**
+ * 某模型生效的输入上限（用量面板与模型设置页显示的「上下文窗口」语义，review 问题五）。
+ * 这是用户真正能用满的量、与压缩触发线同口径；目录含独立输入上限时小于总窗口（如 gpt-5.4 输入 922K）。
+ */
+export function inputWindowFor(
+  model: LimitModelRef,
+  cfg: CompactionCfg = compactionConfig()
+): number {
+  return contextLimitsFor(model, cfg).input
 }
 
 /** 压缩线与窗口之间留给估算误差的余量（同 CC 的 13K）；小窗口按窗口的一成封顶。 */
@@ -206,9 +227,12 @@ const OUTPUT_RESERVE_UNKNOWN = 20_000
  * 输出预算封顶半个窗口，防填错值时每轮都压。用户在 config.json 写了 triggerRatio 时取两者中更早的那个。
  */
 export function triggerTokens(model: LimitModelRef, cfg: CompactionCfg = compactionConfig()): number {
-  const { input, context } = contextLimitsFor(model, cfg)
+  const { input, context, output: catalogOut } = contextLimitsFor(model, cfg)
+  // 输出预算：用户手填 > 供应商声明（models.dev / 上游 output）> 协议默认 > 报错学习 > 兜底预留。
+  // 与实际 max_tokens 的 wantedOutputBudget 同序，保证压缩线预留的输出与真实发送的一致（review 问题二）。
   const output =
     modelOverrides(model.providerId, model.model).maxOutput ??
+    catalogOut ??
     autoOutputBudget(model.adapter, model.model) ??
     learnedOutputBudget(model) ??
     OUTPUT_RESERVE_UNKNOWN

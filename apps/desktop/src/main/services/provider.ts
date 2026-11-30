@@ -65,12 +65,8 @@ function extractModelIds(json: unknown): string[] {
  * 这正是正则表最失灵的来源，拉清单时零成本采信（见 model-catalog.ts）。
  */
 function extractModelEntries(json: unknown): [unknown, string][] {
-  const root = json as { data?: unknown[]; models?: unknown[] } | null
-  const arr = Array.isArray(root?.data)
-    ? root!.data
-    : Array.isArray(root?.models)
-      ? root!.models
-      : []
+  const arr = modelEntryArray(json)
+  if (!arr) return []
   const seen = new Set<string>()
   const out: [unknown, string][] = []
   for (const it of arr) {
@@ -81,6 +77,19 @@ function extractModelEntries(json: unknown): [unknown, string][] {
     out.push([it, id])
   }
   return out
+}
+
+/**
+ * 响应结构是否为可识别的模型清单（OpenAI: data[]；个别实现: models[]）。是则返回该数组（可为空——
+ * 合法的空清单）；解析失败 / HTML 错误页 / 结构不认识返回 null。用于区分「真空」与「坏响应」：
+ * 只有确认真清单才允许替换上游窗口缓存，坏响应必须保留 last-known-good（review 问题四）。
+ */
+function modelEntryArray(json: unknown): unknown[] | null {
+  if (!json || typeof json !== 'object') return null
+  const root = json as { data?: unknown; models?: unknown }
+  if (Array.isArray(root.data)) return root.data
+  if (Array.isArray(root.models)) return root.models
+  return null
 }
 
 export function registerProviderIpc(): void {
@@ -106,15 +115,17 @@ export function registerProviderIpc(): void {
         return { ok: false, kind: err.kind, message: err.message }
       }
       const json = await res.json().catch(() => null)
-      // 顺带把响应里的上下文长度写进模型目录（上游真实值优先于 models.dev 与内置表），
-      // 按当前 apiHost 整体替换该端点记录——换中转 / 上游缩窗后旧值不残留（见 model-catalog.ts）。
-      const wins = extractModelEntries(json)
-        .map(([entry, id]) => {
-          const w = extractContextWindow(entry)
-          return w ? { modelId: id, input: w.input, context: w.context } : null
-        })
-        .filter((x): x is { modelId: string; input: number; context: number } => x !== null)
-      replaceUpstreamWindows(cfg.baseURL, wins)
+      // 只有确认识别为模型清单（哪怕空数组），才整体替换该端点的上游窗口记录；解析失败 / HTML 错误页 /
+      // 结构异常时跳过替换，保留 last-known-good——否则一次抖动就把持久化的窗口全清空（review 问题四）。
+      if (modelEntryArray(json) !== null) {
+        const wins = extractModelEntries(json)
+          .map(([entry, id]) => {
+            const w = extractContextWindow(entry)
+            return w ? { modelId: id, input: w.input, context: w.context } : null
+          })
+          .filter((x): x is { modelId: string; input: number; context: number } => x !== null)
+        replaceUpstreamWindows(cfg.baseURL, wins)
+      }
       return { ok: true, models: extractModelIds(json) }
     } catch (e) {
       const err = networkError(e)

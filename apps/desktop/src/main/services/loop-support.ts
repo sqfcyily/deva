@@ -22,7 +22,7 @@ import {
 } from './model-resolve'
 import { isEn } from '../locale'
 import {
-  AUTO_MARKER, learnedOutputBudget
+  AUTO_MARKER, catalogOutputBudget, learnedOutputBudget
 } from './compaction'
 
 /**
@@ -43,8 +43,11 @@ export const RECONNECT_MAX_DELAY_MS = 30_000
 export const outputBudgetRejected = new Set<string>()
 
 export function wantedOutputBudget(model: ChatModelConfig): number | undefined {
+  // 与压缩线 triggerTokens 同序：用户手填 > 供应商声明（models.dev / 上游 output）> 协议默认 > 报错学习。
+  // 两处共用同一口径，压缩线为输出预留的量才等于实际发给服务商的 max_tokens（review 问题二）。
   return (
     modelOverrides(model.providerId, model.model).maxOutput ??
+    catalogOutputBudget(model) ??
     autoOutputBudget(model.adapter, model.model) ??
     learnedOutputBudget(model)
   )
