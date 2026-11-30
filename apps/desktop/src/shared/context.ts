@@ -2,10 +2,13 @@
  * 模型上下文窗口与输出上限——主进程（压缩触发 / 每步输出预算）与渲染层（模型详情页显示「自动」值）共用的
  * 纯函数模块，不依赖 Node / DOM。
  *
- * 用户可在模型详情页为单个模型填写窗口 / 输出上限（存 config.json 的 ModelDef），留空即走这里的「自动」：
- *  - 窗口：模型 ID 自带（如 -128k / -1m）> 内置表 > 全局默认；非 Claude 模型的自动值封顶 AUTO_WINDOW_CAP；
+ * 用户可在模型详情页为单个模型填写窗口 / 输出上限（存 config.json 的 ModelDef），留空即走「自动」。
+ * 自动窗口的完整分层（见主进程 compaction.ts 的 contextWindowFor 与 model-catalog.ts）：
+ *  用户填写 > 上游 /models 真实值 / models.dev 数据库 > 本文件的离线推断（ID 自带 > 内置表 > 默认）。
+ * 本文件只是其中的**离线兜底**：在内置表之前，主进程已先查过持续更新的 models.dev 与上游真实值，
+ * 故这里不再对自动值封顶（原 AUTO_WINDOW_CAP 已废除——它会把 gemini / glm-5.x 等 1M 模型压成 256K，
+ * 而本地小模型的保守值由内置表自身的 qwen3:8b 40K、llama 32K 等条目覆盖，不依赖封顶）。
  *  - 输出：沿用引擎一直以来的默认（Claude 系给宽裕值，其余交给适配器 / 服务商默认）。
- * 内置表数据参照 models.dev 的模型目录（2026-11 核对），同一模型在不同服务商处上限不同时取官方端点的值。
  */
 
 /** 对话模型的协议适配器（与 providers/* 一致）。 */
@@ -19,7 +22,7 @@ export const DEFAULT_CONTEXT_WINDOW = 128_000
  * 后缀 `-20251001`），首条命中即用。拿不准的宁可报小：报小只是压缩来得早，报大则请求会被拒
  * （引擎会从报错里解析真实上限自愈，但白费一次请求）。
  * 2026 年起各家新一代模型多已 1M，按版本号划界：旧版维持原值，划界版本及以后给 1M。
- * 表里记官方上限；取「自动」窗口时非 Claude 模型另行封顶（见 AUTO_WINDOW_CAP），改上限只动那一个数。
+ * 表里记官方上限，原样生效、不再封顶（本地小模型的保守值由表内条目自身覆盖）。
  */
 const WINDOW_RULES: { match: RegExp; window: number }[] = [
   // ── Anthropic：4.6 起与 5 系 1M 已 GA（无需 beta 头）；Sonnet 4 / 4.5 的 1M beta 已退役，超 200K 即报错。
@@ -105,32 +108,22 @@ export function builtinContextWindow(modelId: string): number | undefined {
 }
 
 /**
- * 非 Claude 模型「自动」窗口的上限。窗口只决定何时压缩（及压缩后保留多少），而标称窗口不等于模型真正
- * 好用的长度：不少标称 1M 的模型几十万 token 时就明显退化（DeepSeek V4 Flash 曾在长任务里复读
- * `<|end|>` 不止）。各家默认也不把上下文用满——Codex 对自家 GPT 默认 272K、Cursor 默认 200K~300K
- * （1M 须用户手动开）、Claude Code 对认不出的模型按 200K。Claude 系不封顶（同 Claude Code）。
- * 只封自动值：用户在模型详情页填的窗口、config.json 的全局默认窗口都照原值生效。
+ * 「自动」窗口的离线推断：ID 自带（如 -128k / -1m）> 内置表 > fallback，原样返回不封顶。
+ * 这是离线兜底层——在线时主进程会先查 models.dev 与上游 /models 的真实值（见 model-catalog.ts）。
  */
-export const AUTO_WINDOW_CAP = 256_000
-
-function capAutoWindow(modelId: string, window: number): number {
-  return /claude/i.test(modelId) ? window : Math.min(window, AUTO_WINDOW_CAP)
-}
-
-/** 「自动」窗口：ID 自带（如 -128k / -1m）> 内置表 > fallback；前两者对非 Claude 模型封顶 AUTO_WINDOW_CAP。 */
 export function autoContextWindow(modelId: string, fallback = DEFAULT_CONTEXT_WINDOW): number {
   const km = /(\d+)k\b/i.exec(modelId)
   if (km) {
     const n = Number(km[1])
-    if (n >= 4 && n <= 4000) return capAutoWindow(modelId, n * 1000)
+    if (n >= 4 && n <= 4000) return n * 1000
   }
   const mm = /(\d+)m\b/i.exec(modelId)
   if (mm) {
     const n = Number(mm[1])
-    if (n >= 1 && n <= 10) return capAutoWindow(modelId, n * 1_000_000)
+    if (n >= 1 && n <= 10) return n * 1_000_000
   }
   const builtin = builtinContextWindow(modelId)
-  return builtin !== undefined ? capAutoWindow(modelId, builtin) : fallback
+  return builtin !== undefined ? builtin : fallback
 }
 
 /** Claude 系的每步输出预算：带思考的新模型给小了会被思维链吃光，一字未出就撞限。 */

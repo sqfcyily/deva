@@ -21,6 +21,7 @@ import {
   autoOutputBudget,
   estimateTextTokens
 } from '../../shared/context'
+import { catalogContextWindow } from './model-catalog'
 
 /**
  * 上下文压缩（主进程）。
@@ -145,13 +146,18 @@ export function learnedOutputBudget(model: LimitModelRef): number | undefined {
   return learnedOutputs.get(`${model.providerId}:${model.model}`)
 }
 
-/** 某模型生效的上下文窗口：用户填写 > 自动（ID 自带 > 内置表 > 全局默认），再与进程内记住的真实上限取小。 */
+/**
+ * 某模型生效的上下文窗口，优先级（见 model-catalog.ts）：
+ * 用户填写 > 上游 /models 真实值 / models.dev 数据库 > 自动（ID 自带 > 内置表 > 全局默认），
+ * 再与进程内记住的真实上限取小（中转截窗的报错自愈，优先于一切推断值）。
+ */
 export function contextWindowFor(
   model: LimitModelRef,
   cfg: CompactionCfg = compactionConfig()
 ): number {
   const configured =
     modelOverrides(model.providerId, model.model).contextWindow ??
+    catalogContextWindow(model.providerId, model.model) ??
     autoContextWindow(model.model, cfg.defaultWindow)
   const learned = learnedWindows.get(`${model.providerId}:${model.model}`)
   return learned ? Math.min(configured, learned) : configured
