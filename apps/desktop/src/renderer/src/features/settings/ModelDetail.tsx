@@ -31,7 +31,22 @@ interface Props {
 export function ModelDetail({ provider, model, onBack, onUpdate }: Props): React.JSX.Element {
   const { t } = useI18n()
   const adapter = provider.adapter as LimitAdapter
-  const autoWindow = autoContextWindow(model.id)
+  // 「自动」窗口优先用主进程模型目录的真实值（上游 /models / models.dev），拿不到回退本地离线推断。
+  const offlineWindow = autoContextWindow(model.id)
+  const [catalogWindow, setCatalogWindow] = useState<number | null>(null)
+  useEffect(() => {
+    let alive = true
+    window.deva.modelCatalog
+      .window(provider.id, model.id, provider.apiHost)
+      .then((w) => {
+        if (alive) setCatalogWindow(w)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [provider.id, model.id, provider.apiHost])
+  const autoWindow = catalogWindow ?? offlineWindow
   const autoOutput = autoOutputBudget(adapter, model.id)
   const ctxWindow = model.contextWindow ?? autoWindow
   const output = model.maxOutput ?? autoOutput

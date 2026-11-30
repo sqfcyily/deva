@@ -4,8 +4,8 @@ import { onChatEvent } from './chat-bus'
 import { getSession, type StoredSession } from './chat-store'
 import {
   compactionConfig,
-  contextWindowFor,
   estimateTokens,
+  inputWindowFor,
   modelMessages,
   triggerTokens
 } from './compaction'
@@ -27,10 +27,12 @@ const liveInput = new Map<string, number>()
 
 function contextUsageOf(
   session: StoredSession | undefined,
-  model: Pick<ResolvedModel, 'adapter' | 'providerId' | 'model'>
+  model: Pick<ResolvedModel, 'adapter' | 'providerId' | 'baseURL' | 'model'>
 ): ContextUsage {
   const cfg = compactionConfig()
-  const window = contextWindowFor(model, cfg)
+  // 用量面板的「窗口」用输入上限（与压缩触发线同口径，UI 统一语义，review 问题五）——
+  // 用户能真正用满的是输入，而非总窗口；trigger 也以它为分母才有意义。
+  const window = inputWindowFor(model, cfg)
   const trigger = cfg.enabled ? triggerTokens(model, cfg) : null
   if (!session || session.messages.length === 0) return { used: null, estimated: false, window, trigger }
   const live = liveInput.get(session.id)

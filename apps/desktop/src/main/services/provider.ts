@@ -3,6 +3,7 @@ import { describeNetError, httpFetch } from '../http'
 import { getSecret } from './secrets'
 import { opencodeModelsURL, providerHeaders } from '../providers/opencode'
 import { httpError, type ErrorKind, type NormalizedError } from '../providers/types'
+import { extractContextWindow, replaceUpstreamWindows } from './model-catalog'
 
 /**
  * 服务商探针（主进程）：拉取模型清单。
@@ -53,20 +54,42 @@ function networkError(e: unknown): NormalizedError {
 
 /** 从各家 /models 响应中抽取模型 ID（OpenAI: data[].id；个别实现: models[].id/name）。 */
 function extractModelIds(json: unknown): string[] {
-  const root = json as { data?: unknown[]; models?: unknown[] } | null
-  const arr = Array.isArray(root?.data)
-    ? root!.data
-    : Array.isArray(root?.models)
-      ? root!.models
-      : []
-  const ids = arr
-    .map((it) => {
-      const o = it as { id?: unknown; name?: unknown }
-      const v = typeof o?.id === 'string' ? o.id : typeof o?.name === 'string' ? o.name : ''
-      return v
-    })
-    .filter((v): v is string => Boolean(v))
-  return [...new Set(ids)].sort((a, b) => a.localeCompare(b))
+  return extractModelEntries(json)
+    .map(([, id]) => id)
+    .sort((a, b) => a.localeCompare(b))
+}
+
+/**
+ * 抽取模型条目为 [原始条目, id] 对，供 extractModelIds 与上游窗口提取共用。
+ * 顺带提取的原因：中转网关常把上游的上下文字段（context_length / max_model_len 等）原样透传，
+ * 这正是正则表最失灵的来源，拉清单时零成本采信（见 model-catalog.ts）。
+ */
+function extractModelEntries(json: unknown): [unknown, string][] {
+  const arr = modelEntryArray(json)
+  if (!arr) return []
+  const seen = new Set<string>()
+  const out: [unknown, string][] = []
+  for (const it of arr) {
+    const o = it as { id?: unknown; name?: unknown }
+    const id = typeof o?.id === 'string' ? o.id : typeof o?.name === 'string' ? o.name : ''
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push([it, id])
+  }
+  return out
+}
+
+/**
+ * 响应结构是否为可识别的模型清单（OpenAI: data[]；个别实现: models[]）。是则返回该数组（可为空——
+ * 合法的空清单）；解析失败 / HTML 错误页 / 结构不认识返回 null。用于区分「真空」与「坏响应」：
+ * 只有确认真清单才允许替换上游窗口缓存，坏响应必须保留 last-known-good（review 问题四）。
+ */
+function modelEntryArray(json: unknown): unknown[] | null {
+  if (!json || typeof json !== 'object') return null
+  const root = json as { data?: unknown; models?: unknown }
+  if (Array.isArray(root.data)) return root.data
+  if (Array.isArray(root.models)) return root.models
+  return null
 }
 
 export function registerProviderIpc(): void {
@@ -92,6 +115,17 @@ export function registerProviderIpc(): void {
         return { ok: false, kind: err.kind, message: err.message }
       }
       const json = await res.json().catch(() => null)
+      // 只有确认识别为模型清单（哪怕空数组），才整体替换该端点的上游窗口记录；解析失败 / HTML 错误页 /
+      // 结构异常时跳过替换，保留 last-known-good——否则一次抖动就把持久化的窗口全清空（review 问题四）。
+      if (modelEntryArray(json) !== null) {
+        const wins = extractModelEntries(json)
+          .map(([entry, id]) => {
+            const w = extractContextWindow(entry)
+            return w ? { modelId: id, input: w.input, context: w.context } : null
+          })
+          .filter((x): x is { modelId: string; input: number; context: number } => x !== null)
+        replaceUpstreamWindows(cfg.baseURL, wins)
+      }
       return { ok: true, models: extractModelIds(json) }
     } catch (e) {
       const err = networkError(e)
