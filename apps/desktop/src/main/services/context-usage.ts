@@ -10,6 +10,7 @@ import {
   triggerTokens
 } from './compaction'
 import { resolveModelRefOrNull, type ResolvedModel } from './model-resolve'
+import { breakdownTotal, estimateBreakdown, scaleBreakdown } from './context-breakdown'
 
 /**
  * 当前对话的上下文占用（输入框模型面板显示用，只读，不参与任何判定）。
@@ -18,7 +19,9 @@ import { resolveModelRefOrNull, type ResolvedModel } from './model-resolve'
  * - 回合进行中：最近一步的真实输入量。引擎只在回合结束时才把读数写进 session.lastInputTokens，所以这里
  *   订阅事件总线自己记一份（主轮的 usage 事件；子轮不发），回合结束（done）或轮中压缩成功后丢弃。
  * - 回合结束后：session.lastInputTokens（每轮收尾写入、随会话落盘，重开对话也有）。
- * - 都没有（刚压缩完、删过轮、回滚过）：按模型看到的部分做字符估算，标 estimated。
+ * - 都没有（刚压缩完、删过轮、回滚过）：按模型看到的部分做字符估算，标 estimated；记得系统提示词与工具表的
+ *   大小（session.promptShape）时一并计入，与真实读数同一口径（真实读数本就包含它们）。
+ * 分项（breakdown）各项都是字符估算，有真实读数时按比例对齐到它，见 context-breakdown.ts。
  * 窗口与压缩线直接调 compaction.ts 的同一套算法，用户改了模型窗口、引擎从报错里学到的真实窗口都会反映出来。
  */
 
@@ -33,11 +36,13 @@ function contextUsageOf(
   const window = contextWindowFor(model, cfg)
   const trigger = cfg.enabled ? triggerTokens(model, cfg) : null
   if (!session || session.messages.length === 0) return { used: null, estimated: false, window, trigger }
-  const live = liveInput.get(session.id)
-  if (live) return { used: live, estimated: false, window, trigger }
-  const last = session.lastInputTokens
-  if (last && last > 0) return { used: last, estimated: false, window, trigger }
-  return { used: estimateTokens(modelMessages(session.messages)), estimated: true, window, trigger }
+  const seen = modelMessages(session.messages)
+  const parts = estimateBreakdown(session, seen)
+  const real = liveInput.get(session.id) || (session.lastInputTokens ?? 0)
+  if (real > 0)
+    return { used: real, estimated: false, window, trigger, ...(parts ? { breakdown: scaleBreakdown(parts, real) } : {}) }
+  if (parts) return { used: breakdownTotal(parts), estimated: true, window, trigger, breakdown: parts }
+  return { used: estimateTokens(seen), estimated: true, window, trigger }
 }
 
 export function registerContextUsageIpc(): void {

@@ -18,6 +18,7 @@ import type { EffortLevel, Message } from '../providers/types'
 import type { CheckpointRec } from './checkpoints'
 import type { MemberRef } from './members'
 import type { TodoEntry } from './todos'
+import type { PromptShape } from './context-breakdown'
 
 /**
  * 对话持久化（主进程）· 一对话一文件。
@@ -62,6 +63,11 @@ export interface StoredSession {
    */
   lastCacheRead?: number
   lastCacheWrite?: number
+  /**
+   * 最近一轮主轮请求的固定开销估算（系统提示词、内置 / MCP 工具定义的 token 数）。**纯观测字段**：只供上下文卡片
+   * 分项显示，并补进没有真实读数时的估算总量。见 services/context-breakdown.ts。
+   */
+  promptShape?: PromptShape
   /**
    * 主轮最近一次收到模型用量的时间（毫秒时间戳），即提示缓存最后一次被用到的时刻。开新一轮时据此判断缓存
    * 是否已过期，过期才清理较早的工具结果（见 tool-results.ts）。缺省（旧对话）时退回 updatedAt。

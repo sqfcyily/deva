@@ -216,6 +216,24 @@ export interface ContextUsage {
   estimated: boolean
   window: number
   trigger: number | null
+  /** 各部分占用（token，字符估算；有真实读数时按比例对齐到 used）。还没发过请求、不知道系统提示词与工具多大时缺省。 */
+  breakdown?: ContextBreakdown
+}
+
+/** 上下文占用分项（见 main/services/context-breakdown.ts）。 */
+export interface ContextBreakdown {
+  /** 系统提示词（含角色设定、记忆规则、项目说明）。 */
+  system: number
+  /** 内置工具的定义（名称、说明、参数结构）。 */
+  tools: number
+  /** MCP 工具的定义。 */
+  mcpTools: number
+  /** 随消息下发的技能 / 记忆 / 工具用法 / 成员清单。 */
+  listings: number
+  /** 子智能体：派发调用与它们交回的结果。 */
+  subagents: number
+  /** 其余对话消息（含普通工具调用与结果、压缩摘要）。 */
+  messages: number
 }
 
 /** 挂载 / 卸载本对话的聚焦工作区（立即落库，不等下一次发送）。见 chat:set-focus。 */

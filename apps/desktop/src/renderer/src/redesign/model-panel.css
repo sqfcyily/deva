@@ -32,51 +32,70 @@
   stroke: var(--fg-muted);
 }
 
-/* 点开圆环的小卡片：一行「上下文容量 …… 已用/窗口 (百分比)」+ 进度条。
+/* 点开圆环的小卡片：标题、大号百分比 +「已使用 x/窗口」、按分项着色的分段进度条、色点图例。
    以圆环为中心（left 50% + translateX(-50%)，超出窗口时 ContextRing 在 transform 里补偏移） */
 .cf-mp__card {
   position: absolute;
   left: 50%;
   bottom: calc(100% + 8px);
   z-index: 50;
-  width: 260px;
-  padding: 10px 12px 12px;
+  width: 264px;
+  padding: 12px 14px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
   box-shadow: var(--shadow);
   text-align: left;
 }
-.cf-mp__top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
 .cf-mp__title {
   font-size: 12px;
   font-weight: 600;
   color: var(--fg-muted);
 }
-.cf-mp__big {
+/* 百分比靠左、「已使用」靠右：各自贴边，百分比位数变化时右侧不跟着挪 */
+.cf-mp__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cf-mp__pct {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cf-mp__used {
   font-size: 11.5px;
-  font-weight: 400;
   color: var(--fg-subtle);
   font-variant-numeric: tabular-nums;
 }
 .cf-mp__bar {
   position: relative;
   height: 6px;
-  margin-top: 9px;
+  margin-top: 8px;
   border-radius: 999px;
   background: var(--bg-inset);
   box-shadow: inset 0 0 0 1px var(--border);
 }
-/* 已用部分：与圆环的弧同色（灰），不用服务商色 */
+/* 没有分项时的单色已用部分：与圆环的弧同色（灰） */
 .cf-mp__fill {
   height: 100%;
   border-radius: inherit;
   background: var(--fg-muted);
+}
+/* 分段：外层裁成圆角，各段首尾相接 */
+.cf-mp__segs {
+  display: flex;
+  height: 100%;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.cf-mp__seg {
+  height: 100%;
+  flex: none;
 }
 /* 自动压缩的位置：一道竖线，悬停提示写「自动压缩」（::before 把可悬停范围左右各放宽 5px） */
 .cf-mp__tick {
@@ -92,6 +111,74 @@
   content: '';
   position: absolute;
   inset: -2px -5px;
+}
+
+/* 图例：色点 + 名称靠左，占比靠右 */
+.cf-mp__parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+.cf-mp__part {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+.cf-mp__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.cf-mp__part-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cf-mp__part-pct {
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 分项配色（进度条段与图例色点共用）：浅色 / 深色各一套 */
+:root {
+  --ctx-system: #6366f1;
+  --ctx-tools: #10b981;
+  --ctx-mcp: #8b5cf6;
+  --ctx-listings: #ec4899;
+  --ctx-subagents: #0ea5e9;
+  --ctx-messages: #f59e0b;
+}
+:root[data-theme='dark'] {
+  --ctx-system: #818cf8;
+  --ctx-tools: #34d399;
+  --ctx-mcp: #a78bfa;
+  --ctx-listings: #f472b6;
+  --ctx-subagents: #38bdf8;
+  --ctx-messages: #fbbf24;
+}
+.cf-mp__seg--system {
+  background: var(--ctx-system);
+}
+.cf-mp__seg--tools {
+  background: var(--ctx-tools);
+}
+.cf-mp__seg--mcpTools {
+  background: var(--ctx-mcp);
+}
+.cf-mp__seg--listings {
+  background: var(--ctx-listings);
+}
+.cf-mp__seg--subagents {
+  background: var(--ctx-subagents);
+}
+.cf-mp__seg--messages {
+  background: var(--ctx-messages);
 }
 
 /* ---------- 模型菜单：只有中间的列表滚动，服务商名吸顶 ---------- */

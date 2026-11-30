@@ -184,7 +184,7 @@ const CHARS_PER_TOKEN = 3.5
 const IMAGE_TOKENS = 1600
 const DOC_TOKENS = 3000
 
-function partTokens(p: ContentPart): number {
+export function partTokens(p: ContentPart): number {
   switch (p.type) {
     case 'text':
       return estimateTextTokens(p.text)
@@ -201,7 +201,7 @@ function partTokens(p: ContentPart): number {
   }
 }
 
-function messageTokens(m: Message): number {
+export function messageTokens(m: Message): number {
   if (typeof m.content === 'string') return estimateTextTokens(m.content) + 4
   let t = 4
   for (const p of m.content) t += partTokens(p)
@@ -215,17 +215,22 @@ export function estimateTokens(messages: Message[]): number {
   return Math.round(t)
 }
 
-/** 是否需要压缩：优先真实 usage.input，回退字符估算（只算模型看到的部分），与压缩线（见 triggerTokens）比较。 */
+/**
+ * 是否需要压缩：优先真实 usage.input，回退字符估算（模型看到的消息 + 上一轮记下的系统提示词与工具定义，
+ * 与真实读数同一口径），与压缩线（见 triggerTokens）比较。
+ */
 export function needsCompaction(
   session: StoredSession,
   model: LimitModelRef,
   cfg: CompactionCfg = compactionConfig()
 ): boolean {
   if (!cfg.enabled) return false
+  const shape = session.promptShape
+  const fixed = shape ? shape.system + shape.tools + shape.mcpTools : 0
   const used =
     session.lastInputTokens && session.lastInputTokens > 0
       ? session.lastInputTokens
-      : estimateTokens(modelMessages(session.messages))
+      : fixed + estimateTokens(modelMessages(session.messages))
   return used >= triggerTokens(model, cfg)
 }
 
@@ -589,6 +594,24 @@ function keepTokensFor(window: number): number {
 }
 
 /**
+ * 摘要开头写给模型的说明。between = 在两轮之间切；inTurn = 一轮进行中在这轮内部切（任务还没做完）；
+ * afterTurn = 手动 /compact 在刚结束的这轮内部切（请求原文留在摘要上方，但这轮已经答完）。
+ */
+function summaryHeader(zh: boolean, cut: 'between' | 'inTurn' | 'afterTurn'): string {
+  if (cut === 'inTurn')
+    return zh
+      ? '以下是此前对话以及本轮任务已完成部分的摘要（为节省上下文，较早的消息已压缩）。上面那条是用户本轮的原始请求，任务仍在进行中：请在此基础上接着做，不要从头再来，也不要重复已经完成的步骤。'
+      : "The following summarizes the earlier conversation and the work already done on the current task (older messages were compacted to save context). The message above is the user's original request for this turn, and the task is still in progress: continue from here — do not start over or repeat steps already completed."
+  if (cut === 'afterTurn')
+    return zh
+      ? '以下是此前对话以及上面那条用户请求处理过程的摘要（为节省上下文，较早的消息已压缩）。请在此基础上继续。'
+      : "The following summarizes the earlier conversation and how the user's request above was handled (older messages were compacted to save context). Continue from here."
+  return zh
+    ? '以下是此前对话的摘要（为节省上下文，较早的消息已压缩）。请在此基础上继续。'
+    : 'The following is a summary of the earlier conversation (older messages were compacted to save context). Continue from here.'
+}
+
+/**
  * 压缩一个会话：在模型视图上选边界 → 转录待压段 → 一次性摘要 → 把摘要插进对话记录的边界处并落盘。
  * 不删除任何消息：被压的部分照常显示，只是此后不再发给模型（见 modelMessages）。
  * 成功 'compacted'；无可压 'none'；摘要失败或未过把关（复读 / 压完不变短）'failed'（历史保持不变）。
@@ -619,7 +642,10 @@ export async function compactSession(args: {
   let boundary = pickBoundary(view, keepTokens)
   // 轮内切时原样保留的本轮用户请求（视图下标；-1 = 普通压缩，不保留）
   let keepHead = -1
-  if (boundary < 0 && args.midTurn) {
+  // 最后一轮自身就占了大半（一条请求后跟一长串工具调用）时，pickBoundary 只在真实用户轮上切、找不到边界，
+  // 改在这一轮内部切。轮中压缩切的是进行中的这轮；手动 /compact 切的是刚结束的上一轮（否则用量已很高却报「无可压」）。
+  // 回合开始时的自动压缩：新消息已在末尾，pickBoundary 能切在它前面，走不到这里。
+  if (boundary < 0) {
     const start = lastTurnStart(view)
     const cut = start < 0 ? -1 : pickInTurnCut(view, start, keepTokens)
     if (cut > 0) {
@@ -637,7 +663,7 @@ export async function compactSession(args: {
   args.onStart?.()
   let summary = ''
   try {
-    summary = await summarize(model, transcript, locale, signal, keepHead >= 0, session.id)
+    summary = await summarize(model, transcript, locale, signal, keepHead >= 0 && !!args.midTurn, session.id)
   } catch (e) {
     // 失败原因原样带回（鉴权 / 断流 / 超时 / 无正文）：调用方会连同提示一起展示给用户。
     // 历史在此之前一个字都没动，返回即安全收场。
@@ -657,14 +683,7 @@ export async function compactSession(args: {
         ? '摘要里有大段重复内容，模型输出可能异常'
         : 'The summary contains long repeated text; the model output may be degenerate'
     }
-  const header =
-    keepHead >= 0
-      ? zh
-        ? '以下是此前对话以及本轮任务已完成部分的摘要（为节省上下文，较早的消息已压缩）。上面那条是用户本轮的原始请求，任务仍在进行中：请在此基础上接着做，不要从头再来，也不要重复已经完成的步骤。'
-        : "The following summarizes the earlier conversation and the work already done on the current task (older messages were compacted to save context). The message above is the user's original request for this turn, and the task is still in progress: continue from here — do not start over or repeat steps already completed."
-      : zh
-        ? '以下是此前对话的摘要（为节省上下文，较早的消息已压缩）。请在此基础上继续。'
-        : 'The following is a summary of the earlier conversation (older messages were compacted to save context). Continue from here.'
+  const header = summaryHeader(zh, keepHead < 0 ? 'between' : args.midTurn ? 'inTurn' : 'afterTurn')
   // 未完成的当前待办清单附在摘要后：写它的 tool_use 可能刚被压掉，模型从此只能从这里知道清单进度。
   const todo = todoSnapshotText(session.todos, session.todoCancelled, zh)
   const summaryMsg: Message = {

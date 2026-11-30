@@ -78,6 +78,7 @@ import {
   type CompactModelConfig
 } from './compaction'
 import { clearStaleToolResults } from './tool-results'
+import { promptShape } from './context-breakdown'
 import { repairDanglingToolUses, turnToolIds } from './chat-history'
 import {
   degenerateMessage
@@ -603,50 +604,54 @@ export async function runTurn(
       ...projectDocPromptSection(loadProjectDoc(effectiveRoot))
     ]
 
+    // 记忆在 system 里只有固定的规则段，条目随消息下发（见 listing.ts），记忆增删改不动 system。
+    // 定时任务换用无人值守版（不提问、不等确认），记忆只读。
+    const system = isMember
+      ? memberSystemPrompt({
+          member: memberRef ?? {
+            sessionId,
+            name: session.title || '成员',
+            origin: 'created',
+            personaId: rolePersonaId,
+            root: null,
+            duty: '',
+            addedAt: 0
+          },
+          owner: personaName(parentSession),
+          dir: workDir,
+          folder: effectiveRoot ? rootLabel(effectiveRoot, mainRoot) : '未指定（需要时调用 mount_workspace 请用户选择，或使用绝对路径）',
+          personas,
+          // 全局与角色记忆只读；有文件夹时可读写该文件夹的项目记忆。
+          memory: memoryPromptSection(memoryAccess, effectiveRoot),
+          projectDoc
+        })
+      : unattended
+      ? sealedSystemPrompt(
+          workDir,
+          personas,
+          memoryPromptSection(memoryAccess, effectiveRoot),
+          projectDoc,
+          handoffOwner
+            ? { owner: handoffOwner }
+            : taskAsk
+              ? { owner: askOwner ? personaName(askOwner) : 'Deva', asked: true }
+              : undefined
+        )
+      : systemPrompt(
+          workDir,
+          personas,
+          memoryPromptSection(memoryAccess, effectiveRoot),
+          projectDoc
+        )
+    // 上下文卡片的分项：本轮系统提示词与工具表的大小（纯观测，随本轮收尾落盘）。
+    session.promptShape = promptShape(system, tools)
+
     // 主轮 = depth 0：可问询（定时任务除外）、可派生子智能体、由本封装发终态 done（嵌套调用不发 done）。
     const { stopReason, errorMessage, text } = await runAgentLoop({
       turnId,
       sessionId,
       history,
-      // 记忆在 system 里只有固定的规则段，条目随消息下发（见 listing.ts），记忆增删改不动 system。
-      // 定时任务换用无人值守版（不提问、不等确认），记忆只读。
-      system: isMember
-        ? memberSystemPrompt({
-            member: memberRef ?? {
-              sessionId,
-              name: session.title || '成员',
-              origin: 'created',
-              personaId: rolePersonaId,
-              root: null,
-              duty: '',
-              addedAt: 0
-            },
-            owner: personaName(parentSession),
-            dir: workDir,
-            folder: effectiveRoot ? rootLabel(effectiveRoot, mainRoot) : '未指定（需要时调用 mount_workspace 请用户选择，或使用绝对路径）',
-            personas,
-            // 全局与角色记忆只读；有文件夹时可读写该文件夹的项目记忆。
-            memory: memoryPromptSection(memoryAccess, effectiveRoot),
-            projectDoc
-          })
-        : unattended
-        ? sealedSystemPrompt(
-            workDir,
-            personas,
-            memoryPromptSection(memoryAccess, effectiveRoot),
-            projectDoc,
-            handoffOwner
-              ? { owner: handoffOwner }
-              : taskAsk
-                ? { owner: askOwner ? personaName(askOwner) : 'Deva', asked: true }
-                : undefined
-          )
-        : systemPrompt(
-            workDir,
-            personas,
-            memoryPromptSection(memoryAccess, effectiveRoot),
-            projectDoc
-          ),
+      system,
       tools,
       personaId: rolePersonaId,
       model: turnModel,

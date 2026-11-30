@@ -236,10 +236,20 @@ const zhCN: MessageTree = {
     },
     // 输入框上下文圆环与卡片（redesign/ContextRing.tsx）
     panel: {
-      context: '上下文容量',
+      context: '上下文用量',
+      usedOf: '已使用 {used}/{window}',
       approx: '约 {n}',
       usage: '{used}/{window} ({pct})',
-      autoCompact: '自动压缩'
+      autoCompact: '自动压缩',
+      parts: {
+        system: '系统提示词',
+        tools: '内置工具',
+        mcpTools: 'MCP 工具',
+        listings: '技能与记忆',
+        subagents: '子智能体',
+        messages: '对话消息'
+      },
+      partsNote: '分项为估算'
     },
     empty: '有什么可以帮你？',
     emptyHint: '描述任务，Deva 会读写项目文件、按需请求授权来完成。',
@@ -1781,10 +1791,20 @@ const en: MessageTree = {
       onHint: 'Turn thinking on (this model has no thinking levels)'
     },
     panel: {
-      context: 'Context',
+      context: 'Context usage',
+      usedOf: '{used} / {window} used',
       approx: '~{n}',
       usage: '{used} / {window} ({pct})',
-      autoCompact: 'Auto-compact'
+      autoCompact: 'Auto-compact',
+      parts: {
+        system: 'System prompt',
+        tools: 'Built-in tools',
+        mcpTools: 'MCP tools',
+        listings: 'Skills & memory',
+        subagents: 'Subagents',
+        messages: 'Messages'
+      },
+      partsNote: 'Breakdown is estimated'
     },
     empty: 'How can I help?',
     emptyHint: 'Describe a task; Deva reads and writes project files, asking permission as needed.',

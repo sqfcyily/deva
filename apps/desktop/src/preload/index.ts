@@ -34,6 +34,7 @@ import type {
   ResolveAutotaskResult,
   ChatStreamEvent,
   ContextUsage,
+  ContextBreakdown,
   MemberProgressGroup
 } from '../shared/chat-protocol'
 
@@ -67,6 +68,7 @@ export type {
   ResolveAutotaskResult,
   ChatStreamEvent,
   ContextUsage,
+  ContextBreakdown,
   MemberProgressGroup
 }
 
