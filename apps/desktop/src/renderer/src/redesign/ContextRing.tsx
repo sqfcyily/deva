@@ -28,11 +28,14 @@ function usageText(t: T, u: ContextUsage): string {
 export function ContextRing({
   usage,
   open,
-  onToggle
+  onToggle,
+  children
 }: {
   usage: ContextUsage
   open: boolean
   onToggle: () => void
+  /** 卡片底部的附加内容（上下文大小切换，见 ContextSizePicker.tsx）。 */
+  children?: React.ReactNode
 }): React.JSX.Element {
   const { t } = useI18n()
   const text = usageText(t, usage)
@@ -96,6 +99,7 @@ export function ContextRing({
             )}
           </div>
           {usage.breakdown && <Legend t={t} parts={usage.breakdown} window={usage.window} />}
+          {children}
         </div>
       )}
     </div>

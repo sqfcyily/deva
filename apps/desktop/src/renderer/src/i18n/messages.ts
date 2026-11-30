@@ -249,7 +249,10 @@ const zhCN: MessageTree = {
         subagents: '子智能体',
         messages: '对话消息'
       },
-      partsNote: '分项为估算'
+      partsNote: '分项为估算',
+      sizeName: '上下文大小',
+      size: '{n} 上下文',
+      sizeDefault: '{n} 上下文 · 默认'
     },
     empty: '有什么可以帮你？',
     emptyHint: '描述任务，Deva 会读写项目文件、按需请求授权来完成。',
@@ -1804,7 +1807,10 @@ const en: MessageTree = {
         subagents: 'Subagents',
         messages: 'Messages'
       },
-      partsNote: 'Breakdown is estimated'
+      partsNote: 'Breakdown is estimated',
+      sizeName: 'Context size',
+      size: '{n} context',
+      sizeDefault: '{n} context · Default'
     },
     empty: 'How can I help?',
     emptyHint: 'Describe a task; Deva reads and writes project files, asking permission as needed.',

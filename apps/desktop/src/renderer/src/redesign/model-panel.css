@@ -145,6 +145,70 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 上下文大小切换（ContextSizePicker.tsx）：分隔线下居中一行说明，下面一条分档滑块 */
+.cf-mp__size {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.cf-mp__size-label {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+/* 整条槽：浅灰圆角底，左右留出圆钮半径，档位点与圆钮都落在内层 rail 上 */
+.cf-mp__slider {
+  margin-top: 10px;
+  padding: 0 12px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+.cf-mp__slider:focus-visible {
+  box-shadow: 0 0 0 2px var(--fg-subtle);
+}
+.cf-mp__slider-rail {
+  position: relative;
+  height: 100%;
+}
+.cf-mp__slider-dot {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-subtle);
+  opacity: 0.45;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.cf-mp__slider-dot.is-hover {
+  opacity: 0.9;
+  transform: translate(-50%, -50%) scale(1.4);
+}
+.cf-mp__slider-knob {
+  position: absolute;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  transform: translate(-50%, -50%);
+  transition: left 0.15s ease;
+}
+.cf-mp__slider-knob.is-drag {
+  transition: none;
+}
+
 /* 分项配色（进度条段与图例色点共用）：浅色 / 深色各一套 */
 :root {
   --ctx-system: #6366f1;

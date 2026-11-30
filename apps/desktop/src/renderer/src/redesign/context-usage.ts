@@ -41,17 +41,22 @@ export function useContextUsage(
   useEffect(() => {
     if (!modelRef) return
     let alive = true
-    window.deva.chat.contextUsage(sessionId, modelRef).then(
-      (u) => {
-        if (!alive) return
-        if (cache.size >= CACHE_MAX) cache.clear()
-        cache.set(key, u)
-        setVersion((n) => n + 1)
-      },
-      () => {}
-    )
+    // 推到本次提交的 effect 全部跑完之后再发：改模型窗口时，回写配置的 config:set 在 ModelsProvider（父组件）的
+    // effect 里，比这里（子组件）晚执行；先发就会读到旧窗口。IPC 按发送顺序处理，排在它后面即可。
+    const timer = setTimeout(() => {
+      window.deva.chat.contextUsage(sessionId, modelRef).then(
+        (u) => {
+          if (!alive) return
+          if (cache.size >= CACHE_MAX) cache.clear()
+          cache.set(key, u)
+          setVersion((n) => n + 1)
+        },
+        () => {}
+      )
+    }, 0)
     return () => {
       alive = false
+      clearTimeout(timer)
     }
   }, [key, sessionId, modelRef, sig, updatedAt, tick])
 

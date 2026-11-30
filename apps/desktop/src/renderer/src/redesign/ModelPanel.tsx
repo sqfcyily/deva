@@ -1,7 +1,8 @@
 /**
  * 输入框工具条右侧的模型区：上下文圆环、模型、思考等级三个贴片，各自弹出一个只做一件事的菜单，同一时间只开一个。
  *
- * - 上下文圆环（ContextRing.tsx）：灰色、不带数字，点开看已用/窗口与进度条；没有读数（新对话、模型已删）时不出现。
+ * - 上下文圆环（ContextRing.tsx）：灰色、不带数字，点开看已用/窗口与进度条，底部可切换上下文大小
+ *   （ContextSizePicker.tsx）；没有读数（新对话、模型已删）时不出现。
  * - 模型：只写模型名（不放服务商色点）；点开是全部模型按服务商分组平铺（ModelMenu.tsx），点一下即切换并收起。
  * - 思考等级（EffortPicker.tsx）：灯泡 + 档位；模型不支持思考等级时不出现。
  *
@@ -15,6 +16,7 @@ import { useChatActions, useChatState } from '../store/chat'
 import { findActive, useModels } from '../store/models'
 import { useI18n } from '../i18n/i18n'
 import { ContextRing } from './ContextRing'
+import { ContextSizePicker } from './ContextSizePicker'
 import { EffortPicker } from './EffortPicker'
 import { ModelMenu, type ModelGroup } from './ModelMenu'
 import { useContextUsage } from './context-usage'
@@ -68,8 +70,10 @@ export function ModelPanel(): React.JSX.Element {
   return (
     <div className="cf-mp">
       {open && <div className="model-pick__backdrop" onClick={() => setOpen(null)} />}
-      {hasUsage && usage && (
-        <ContextRing usage={usage} open={open === 'context'} onToggle={() => toggle('context')} />
+      {hasUsage && active && usage && (
+        <ContextRing usage={usage} open={open === 'context'} onToggle={() => toggle('context')}>
+          <ContextSizePicker provider={active.provider} model={active.model} />
+        </ContextRing>
       )}
       <div className="model-pick">
         <button
