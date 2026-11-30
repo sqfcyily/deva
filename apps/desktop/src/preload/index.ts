@@ -797,8 +797,8 @@ const api = {
   },
   /** 模型目录：查模型窗口的真实数据源值（上游 /models / models.dev），详情页「自动」显示用。 */
   modelCatalog: {
-    window: (providerId: string, modelId: string): Promise<number | null> =>
-      ipcRenderer.invoke('model:catalog-window', providerId, modelId)
+    window: (providerId: string, modelId: string, apiHost: string): Promise<number | null> =>
+      ipcRenderer.invoke('model:catalog-window', providerId, modelId, apiHost)
   },
   /** 会话：发送、中止、重置、列表/载入/删除、回应权限、订阅流式事件。 */
   chat: {

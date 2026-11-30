@@ -112,8 +112,8 @@ export function compactionConfig(): CompactionCfg {
   }
 }
 
-/** 窗口 / 输出上限的取值依据：协议（定「自动」输出上限）+ 服务商 + 模型 ID（查用户覆盖值）。 */
-type LimitModelRef = Pick<CompactModelConfig, 'adapter' | 'providerId' | 'model'>
+/** 窗口 / 输出上限的取值依据：协议（定「自动」输出上限）+ 服务商 + 端点 + 模型 ID（查用户覆盖值与目录）。 */
+type LimitModelRef = Pick<CompactModelConfig, 'adapter' | 'providerId' | 'baseURL' | 'model'>
 
 /**
  * 进程内记住的真实窗口（键 `providerId:model`）：服务商报「上下文超限」时从报错里解析出的上限
@@ -147,20 +147,46 @@ export function learnedOutputBudget(model: LimitModelRef): number | undefined {
 }
 
 /**
- * 某模型生效的上下文窗口，优先级（见 model-catalog.ts）：
+ * 某模型生效的输入/窗口上限。优先级（见 model-catalog.ts）：
  * 用户填写 > 上游 /models 真实值 / models.dev 数据库 > 自动（ID 自带 > 内置表 > 全局默认），
  * 再与进程内记住的真实上限取小（中转截窗的报错自愈，优先于一切推断值）。
+ * 返回 { input, context }：目录数据区分两者时 input 为供应商声明的输入上限、context 为总窗口；
+ * 查不到目录（含用户手填单值、内置表、报错学习）时两者相等——此时 input 即「输入 + 输出预留」的总上限。
  */
+function contextLimitsFor(
+  model: LimitModelRef,
+  cfg: CompactionCfg = compactionConfig()
+): { input: number; context: number } {
+  const userSet = modelOverrides(model.providerId, model.model).contextWindow
+  const catalog = catalogContextWindow(model.providerId, model.model, model.baseURL)
+  let input: number
+  let context: number
+  if (userSet !== undefined) {
+    input = userSet
+    context = userSet
+  } else if (catalog) {
+    input = catalog.input
+    context = catalog.context
+  } else {
+    const auto = autoContextWindow(model.model, cfg.defaultWindow)
+    input = auto
+    context = auto
+  }
+  // 报错学习到的真实上限是「输入 + 输出预留」的总上限（它来自 context_length 类报错），对两者取小。
+  const learned = learnedWindows.get(`${model.providerId}:${model.model}`)
+  if (learned) {
+    input = Math.min(input, learned)
+    context = Math.min(context, learned)
+  }
+  return { input, context }
+}
+
+/** 某模型生效的总上下文窗口（展示与压缩保留量用）。语义见 contextLimitsFor。 */
 export function contextWindowFor(
   model: LimitModelRef,
   cfg: CompactionCfg = compactionConfig()
 ): number {
-  const configured =
-    modelOverrides(model.providerId, model.model).contextWindow ??
-    catalogContextWindow(model.providerId, model.model) ??
-    autoContextWindow(model.model, cfg.defaultWindow)
-  const learned = learnedWindows.get(`${model.providerId}:${model.model}`)
-  return learned ? Math.min(configured, learned) : configured
+  return contextLimitsFor(model, cfg).context
 }
 
 /** 压缩线与窗口之间留给估算误差的余量（同 CC 的 13K）；小窗口按窗口的一成封顶。 */
@@ -169,20 +195,27 @@ const COMPACT_BUFFER = 13_000
 const OUTPUT_RESERVE_UNKNOWN = 20_000
 
 /**
- * 触发压缩的输入量（对标 CC）：窗口 − 输出上限 − 余量。不再按固定比例早早压掉——每压一次，此后的提示缓存
- * 全部作废，摘要本身也要一次模型调用，能晚则晚；真撞了上限，引擎会从报错自愈（压缩后重发，见 chat.ts）。
- * 输出上限必须扣：Anthropic 等要求「输入 + max_tokens」不超窗口。它封顶半个窗口，防填错值时每轮都压。
- * 用户在 config.json 写了 triggerRatio 时取两者中更早的那个。
+ * 触发压缩的输入量（对标 CC）。不再按固定比例早早压掉——每压一次，此后的提示缓存全部作废，摘要本身
+ * 也要一次模型调用，能晚则晚；真撞了上限，引擎会从报错自愈（压缩后重发，见 chat.ts）。
+ *
+ * 压缩线 = `min(input上限, context总窗口 − 输出预算) − 余量`， capped 在窗口一半之上：
+ * - 目录数据区分 input / context 时（如 GPT 总窗 1.05M、输入上限 922K），input 已是纯输入约束，不再重复
+ *   扣输出——避免过早压缩（issue #92 review）；
+ * - 查不到目录时 input == context（内置表 / 用户手填单值 / 报错学习），退化为「总窗口 − 输出 − 余量」，
+ *   此时必须扣输出：Anthropic 等要求「输入 + max_tokens」不超窗口。
+ * 输出预算封顶半个窗口，防填错值时每轮都压。用户在 config.json 写了 triggerRatio 时取两者中更早的那个。
  */
 export function triggerTokens(model: LimitModelRef, cfg: CompactionCfg = compactionConfig()): number {
-  const window = contextWindowFor(model, cfg)
+  const { input, context } = contextLimitsFor(model, cfg)
   const output =
     modelOverrides(model.providerId, model.model).maxOutput ??
     autoOutputBudget(model.adapter, model.model) ??
     learnedOutputBudget(model) ??
     OUTPUT_RESERVE_UNKNOWN
-  const byWindow = window - Math.min(output, window / 2) - Math.min(COMPACT_BUFFER, window * 0.1)
-  return cfg.triggerRatio !== undefined ? Math.min(window * cfg.triggerRatio, byWindow) : byWindow
+  const reserve = Math.min(output, context / 2)
+  const cap = Math.min(input, context - reserve)
+  const byWindow = cap - Math.min(COMPACT_BUFFER, context * 0.1)
+  return cfg.triggerRatio !== undefined ? Math.min(context * cfg.triggerRatio, byWindow) : byWindow
 }
 
 // ── token 估算（字符法，中日韩文字另计；图片/文档按固定成本，规避 base64 数长度失真）──────

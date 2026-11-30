@@ -27,7 +27,7 @@ const liveInput = new Map<string, number>()
 
 function contextUsageOf(
   session: StoredSession | undefined,
-  model: Pick<ResolvedModel, 'adapter' | 'providerId' | 'model'>
+  model: Pick<ResolvedModel, 'adapter' | 'providerId' | 'baseURL' | 'model'>
 ): ContextUsage {
   const cfg = compactionConfig()
   const window = contextWindowFor(model, cfg)

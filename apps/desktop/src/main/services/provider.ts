@@ -3,7 +3,7 @@ import { describeNetError, httpFetch } from '../http'
 import { getSecret } from './secrets'
 import { opencodeModelsURL, providerHeaders } from '../providers/opencode'
 import { httpError, type ErrorKind, type NormalizedError } from '../providers/types'
-import { extractContextWindow, setUpstreamWindow } from './model-catalog'
+import { extractContextWindow, replaceUpstreamWindows } from './model-catalog'
 
 /**
  * 服务商探针（主进程）：拉取模型清单。
@@ -106,11 +106,15 @@ export function registerProviderIpc(): void {
         return { ok: false, kind: err.kind, message: err.message }
       }
       const json = await res.json().catch(() => null)
-      // 顺带把响应里的上下文长度写进模型目录（上游真实值优先于 models.dev 与内置表）。
-      for (const [entry, id] of extractModelEntries(json)) {
-        const win = extractContextWindow(entry)
-        if (win !== undefined) setUpstreamWindow(cfg.providerId, id, win)
-      }
+      // 顺带把响应里的上下文长度写进模型目录（上游真实值优先于 models.dev 与内置表），
+      // 按当前 apiHost 整体替换该端点记录——换中转 / 上游缩窗后旧值不残留（见 model-catalog.ts）。
+      const wins = extractModelEntries(json)
+        .map(([entry, id]) => {
+          const w = extractContextWindow(entry)
+          return w ? { modelId: id, input: w.input, context: w.context } : null
+        })
+        .filter((x): x is { modelId: string; input: number; context: number } => x !== null)
+      replaceUpstreamWindows(cfg.baseURL, wins)
       return { ok: true, models: extractModelIds(json) }
     } catch (e) {
       const err = networkError(e)

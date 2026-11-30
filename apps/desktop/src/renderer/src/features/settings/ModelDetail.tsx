@@ -37,7 +37,7 @@ export function ModelDetail({ provider, model, onBack, onUpdate }: Props): React
   useEffect(() => {
     let alive = true
     window.deva.modelCatalog
-      .window(provider.id, model.id)
+      .window(provider.id, model.id, provider.apiHost)
       .then((w) => {
         if (alive) setCatalogWindow(w)
       })
@@ -45,7 +45,7 @@ export function ModelDetail({ provider, model, onBack, onUpdate }: Props): React
     return () => {
       alive = false
     }
-  }, [provider.id, model.id])
+  }, [provider.id, model.id, provider.apiHost])
   const autoWindow = catalogWindow ?? offlineWindow
   const autoOutput = autoOutputBudget(adapter, model.id)
   const ctxWindow = model.contextWindow ?? autoWindow
