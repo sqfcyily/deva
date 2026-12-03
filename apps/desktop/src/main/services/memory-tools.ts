@@ -135,18 +135,19 @@ export async function memoryReadTool(a: Record<string, unknown>, ctx: ToolContex
   const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []
   if (ids.length) {
     const out: string[] = []
-    let found = 0
+    const titles: string[] = []
     for (const raw of ids) {
       const id = raw.trim()
       const kind = scopeKindOfId(id)
       const scope = scopeOf(kind, access, ctx)
       const hit = scope ? listMemories(scope).find((e) => e.id === id) : undefined
       if (hit) {
-        found++
+        titles.push(hit.title)
         out.push(fullEntry(hit, layerName(kind, access, ctx)))
       } else out.push(`[${id}] 不存在${scope ? '' : '（当前未挂载工作区，无法读取项目记忆）'}`)
     }
-    return { content: out.join('\n\n'), summary: `${found} 条` }
+    // 摘要写读到的标题（工具行上给用户看读了哪几条，不露 id）。
+    return { content: out.join('\n\n'), summary: titles.length ? titles.join('、') : '未找到' }
   }
   const out: string[] = []
   let total = 0
@@ -160,6 +161,11 @@ export async function memoryReadTool(a: Record<string, unknown>, ctx: ToolContex
   if (!ctx.workspaceRoot) out.push('（未挂载工作区，无项目记忆）')
   out.push('正文用 memory_read 带 ids 读取。')
   return { content: out.join('\n').trim(), summary: `${total} 条` }
+}
+
+/** 写入的摘要：参数里带了标题，工具行已显示标题，只写结果；没带（只改正文 / 类型）时补上标题——工具行上不露 id。 */
+function writeSummary(status: string, argTitle: unknown, title: string): string {
+  return typeof argTitle === 'string' && argTitle.trim() ? status : `${title} · ${status}`
 }
 
 export async function memoryWriteTool(a: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult> {
@@ -210,7 +216,7 @@ export async function memoryWriteTool(a: Record<string, unknown>, ctx: ToolConte
   const verb = r.created ? '已记住' : id ? '已更新记忆' : '该记忆已存在'
   return {
     content: `${note}${verb}（${layerName(kind, access, ctx)}）：${formatMemoryLine(r.entry)}`,
-    summary: c ? '已归纳并记住' : r.created ? '已记住' : id ? '已更新' : '已存在',
+    summary: writeSummary(c ? '已归纳并记住' : r.created ? '已记住' : id ? '已更新' : '已存在', a.title, r.entry.title),
     listing: memoryWrittenRecord(r.entry)
   }
 }
@@ -229,7 +235,7 @@ export async function memoryDeleteTool(a: Record<string, unknown>, ctx: ToolCont
     return { content: `不存在 id 为 ${id} 的记忆（可先用 memory_read 查看）`, summary: '未找到', isError: true }
   return {
     content: `已删除记忆（${layerName(kind, access, ctx)}）：${formatMemoryLine(removed)}`,
-    summary: '已删除',
+    summary: removed.title,
     listing: memoryDeletedRecord(removed.id)
   }
 }
