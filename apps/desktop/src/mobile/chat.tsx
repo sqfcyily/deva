@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlarmClock, ChevronLeft, MoreHorizontal } from 'lucide-react'
+import { AlarmClock, ChevronDown, ChevronLeft, MoreHorizontal } from 'lucide-react'
 import type { WebDelivered, WebMessage, WebPart, WebPersona } from '../shared/remote-web'
 import type { Store } from './App'
 import { Avatar, MemberFace, SessionFace } from './avatar'
@@ -376,6 +376,7 @@ const Reply = memo(function Reply({
 function Part({ p, enter, onOpen }: { p: WebPart; enter: boolean; onOpen: (file: WebDelivered) => void }): React.JSX.Element {
   const [fresh] = useState(enter)
   if (p.k === 'receipt') return <Receipt r={p} />
+  if (p.k === 'process') return <Process parts={p.parts} enter={fresh} onOpen={onOpen} />
   const cls = fresh ? ' is-new' : ''
   if (p.k === 'text')
     return (
@@ -385,4 +386,42 @@ function Part({ p, enter, onOpen }: { p: WebPart; enter: boolean; onOpen: (file:
     )
   if (p.k === 'file') return <FileCard file={p.file} onOpen={() => onOpen(p.file)} className={fresh ? 'is-new' : undefined} />
   return <div className={`note${cls}`}>{p.text}</div>
+}
+
+/**
+ * 工作过程：本轮最后一次工具调用之前那些说明文字，压成一条可展开的折叠行，默认收起。
+ *
+ * 电脑端是「工作过程」折叠条；手机上原本每次工具调用就断一个气泡，一轮能冒出七八条旁白。
+ * 收起时只留一行灰字提示，点一下展开原文（沿用成员卡的 .mfold 折叠动画，见 mobile.css）。
+ */
+function Process({
+  parts,
+  enter,
+  onOpen
+}: {
+  parts: WebPart[]
+  enter: boolean
+  onOpen: (file: WebDelivered) => void
+}): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const paragraphs = parts.filter((p) => p.k === 'text' && p.text.trim()).length
+  return (
+    <div className={`proc${enter ? ' is-new' : ''}`}>
+      <button className={`proc__pill${open ? ' is-open' : ''}`} onClick={() => setOpen((v) => !v)}>
+        <ChevronDown className="proc__chev" size={14} />
+        <span className="proc__text">
+          {open ? t('processHide') : t('processShow', { n: String(paragraphs) })}
+        </span>
+      </button>
+      <div className={`mfold${open ? '' : ' is-shut'}`}>
+        <div className="mfold__in">
+          <div className="proc__body">
+            {parts.map((p, i) => (
+              <Part key={i} p={p} enter={false} onOpen={onOpen} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
 }

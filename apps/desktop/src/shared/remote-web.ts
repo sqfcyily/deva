@@ -139,7 +139,19 @@ export interface WebReceipt {
 }
 
 /** 一条助手回复里的内容：一段正文、一个交付的文件、一行提示（已停止、出错等）、一行回执，按出现的先后排列。 */
-export type WebPart = { k: 'text'; text: string } | { k: 'file'; file: WebDelivered } | { k: 'note'; text: string } | WebReceipt
+export type WebPart =
+  | { k: 'text'; text: string }
+  | { k: 'file'; file: WebDelivered }
+  | { k: 'note'; text: string }
+  | WebReceipt
+  /**
+   * 工作过程：本轮最后一次工具调用之前的所有说明文字（含夹在工具调用之间的旁白），合成一段、默认收起。
+   *
+   * 电脑端把这批文字收进「工作过程」折叠条，只把最后那段正文当回复显示（见 blocks.tsx 的 splitProcess）。
+   * 手机上原本是每次工具调用就断一个气泡，于是一轮里冒出七八条「我先确认一下…」「已确认…」——
+   * 用户要的是结果，不是过程。这里沿用同一套切法：最后一个过程块之前的内容全收进这一段。
+   */
+  | { k: 'process'; parts: WebPart[] }
 
 /**
  * 对话里的一条消息（由电脑端的展示投影归约而来：只有正文，工具调用与过程不下发）。
