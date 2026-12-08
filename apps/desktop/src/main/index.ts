@@ -80,6 +80,61 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 const OVERLAY_SYMBOL = { light: '#3a3a3d', dark: '#e4e4e7' } as const
 const OVERLAY_BG = { light: '#ffffff', dark: '#1e1e20' } as const
 
+let appMenuReady = false
+
+/**
+ * 应用菜单：Electron 默认模板的那几栏（File / Edit / View / Window / Help），只把 View 里的缩放三项
+ * （Actual Size / Zoom In / Zoom Out）去掉——本应用不支持窗口缩放，理由见 browser-window-created 处。
+ * 菜单栏在 Windows / Linux 上是自动隐藏的（autoHideMenuBar），macOS 停在顶部菜单栏里。
+ */
+function installAppMenu(): void {
+  // 不能拿 Menu.getApplicationMenu() 判断：Electron 在 ready 时已经装好默认菜单（含缩放三项），
+  // 那样会直接跳过这里的替换。用一次性标记，多个窗口只装一遍。
+  if (appMenuReady) return
+  appMenuReady = true
+  const view: Electron.MenuItemConstructorOptions = {
+    label: 'View',
+    submenu: [
+      { role: 'reload' },
+      { role: 'forceReload' },
+      { role: 'toggleDevTools' },
+      { type: 'separator' },
+      { role: 'togglefullscreen' }
+    ]
+  }
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      // 应用菜单（以应用名为标题）只有 macOS 有；Windows / Linux 的默认菜单里没有这一栏，加了会多出一栏「Electron」。
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
+      { role: 'fileMenu' },
+      { role: 'editMenu' },
+      view,
+      { role: 'windowMenu' },
+      { role: 'help' }
+    ])
+  )
+}
+
+/**
+ * 挡掉缩放的按键与手势，保证缩放级别始终是 100%（issue #97）。菜单项已经去掉了，这里补上直接按键这条路径：
+ * - ⌘/Ctrl + =、+、-、0：before-input-event 里 preventDefault，页面收不到、也没有菜单加速键可触发；
+ * - 触控板双指捏合 / Ctrl + 滚轮改的是「视觉缩放」，不在 zoomLevel 里，用 setVisualZoomLevelLimits 关掉。
+ * 缩放级别是 Chromium 按 origin 记住的：老版本放大过的话重启仍带着，这里一并复位。
+ */
+function blockZoomKeys(window: BrowserWindow): void {
+  const wc = window.webContents
+  const reset = (): void => {
+    if (wc.getZoomLevel() !== 0) wc.setZoomLevel(0)
+  }
+  reset()
+  wc.on('did-finish-load', reset)
+  void wc.setVisualZoomLevelLimits(1, 1)
+  wc.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return
+    if (input.code === 'Equal' || input.code === 'Minus' || input.code === 'Digit0') event.preventDefault()
+  })
+}
+
 /**
  * 窗口控件叠加（Window Controls Overlay）参数；macOS 返回 undefined（红绿灯由系统绘制）。
  * - Windows：透明底 + 显式 symbolColor，图标颜色随主题即时切换（见 window:set-overlay）。
@@ -295,8 +350,15 @@ if (!app.requestSingleInstanceLock()) {
   // ready 前改会换目录、找不到原密钥，已存的 API 密钥就解不开了；ready 后两者都已定下，只影响之后建的窗口。
   if (process.platform === 'linux') app.setName('deva')
 
+  // 不支持窗口缩放（issue #97）：字号统一由「设置 → 文字大小」控制（见 theme/chatFontSize.ts），
+  // 再叠一层网页缩放只会让两套倍率互相打架，还留下「能放大不能缩小」的半禁用状态。
+  // 默认应用菜单的 View 里带着 Actual Size / Zoom In / Zoom Out，它们的 ⌘0 / ⌘= / ⌘- 是菜单加速键，
+  // before-input-event 的 preventDefault 拦不住（正是 issue 里的不对称），所以干脆不放这几项。
   app.on('browser-window-created', (_, window) => {
-    optimizer.watchWindowShortcuts(window)
+    installAppMenu()
+    blockZoomKeys(window)
+    // Ctrl+R（生产环境禁掉刷新）与开发环境的 F12 仍交给它；zoom 显式关掉，与上面的策略一致。
+    optimizer.watchWindowShortcuts(window, { zoom: false, escToCloseWindow: false })
   })
 
   // 渲染层通知主进程：主题变化时同步原生标题栏控件配色。
