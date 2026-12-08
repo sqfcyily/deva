@@ -40,8 +40,8 @@ const NOTICE_TEXT: Record<string, string> = {
 }
 
 /**
- * 展示投影 → 手机端消息。助手的一轮按段拆开：两次工具调用之间写的话是一段（一个气泡），交付的文件、提示、处理过的
- * 交互卡的回执跟在它出现的位置；进行中插入的消息拆成一条用户消息排在中间。什么都不剩的返回空数组。
+ * 展示投影 → 手机端消息。助手的一轮只留最后那段正文（工作过程见 endReply），交付的文件、提示、处理过的交互卡的回执
+ * 跟在它出现的位置；进行中插入的消息拆成一条用户消息排在中间。什么都不剩的返回空数组。
  * running = 这是进行中的那一轮：还没处理的计划在投影里和「审阅已结束」长得一样（都没有决定），这时不出回执。
  */
 export function toWebMessages(m: DisplayMessage, index: number, running = false): WebMessage[] {
@@ -59,39 +59,30 @@ export function toWebMessages(m: DisplayMessage, index: number, running = false)
   }
   let parts: WebPart[] = []
   let texts: string[] = []
-  /** 最后一个执行步骤（工具调用等）之后的 parts 长度：此前的正文都属于「工作过程」。 */
-  let processAt = -1
   const endText = (): void => {
     const text = texts.join('\n\n').trim()
     texts = []
     if (text) parts.push({ k: 'text', text })
   }
-  /** 固定展示的块：无论位置都留在折叠条外面（用户需要立刻看到）。 */
-  const isPinnedPart = (p: WebPart): boolean => p.k === 'note' || p.k === 'receipt'
 
+  /** 只留最后那段正文，其余旁白丢掉（交付的文件、提示、回执照看）。 */
+  const keepLastText = (list: WebPart[]): WebPart[] => {
+    const keep = list.map((p) => p.k).lastIndexOf('text')
+    return list.filter((p, i) => p.k !== 'text' || i === keep)
+  }
+
+  /**
+   * 收尾这一段回复：只留最后那段正文，之前的旁白都是工作过程，不显示（见 WebMessage 的注释）。
+   *
+   * 进行中也一样：手机每收到一次推送都把这一轮重新归约一遍，写出新的一段就替换掉上一段（像电脑端的思考行）。
+   * 已经结束的那一轮，最后那段就是最终回复；若最后一次工具调用之后一句话都没写（中断在工具调用上、
+   * 只交付了文件），留的就是中断前那段旁白，别把仅有的内容也藏掉。交付的文件、提示、回执照看。
+   */
   const endReply = (last: boolean): void => {
     endText()
-    if (parts.length) {
-      // 把「最后一个工具调用之前」的说明文字收进一段 process，默认收起（见 WebPart.process 的注释）。
-      // 判据同电脑端 splitProcess 的 hasVisible：后面还有正文，或本轮有交付文件，才值得折叠；
-      // 否则（比如中断在工具调用上、一句话都没写）全部照常显示，不要把仅有的内容也藏起来。
-      const tail = processAt >= 0 ? parts.slice(processAt) : []
-      const hasTail = tail.some((p) => p.k !== 'receipt') || tail.some((p) => p.k === 'file')
-      const deliveryInHead = processAt >= 0 && parts.slice(0, processAt).some((p) => p.k === 'file')
-      if (processAt >= 0 && (hasTail || deliveryInHead)) {
-        const head = parts.slice(0, processAt)
-        const pinned = head.filter(isPinnedPart)
-        const rest = head.filter((p) => !isPinnedPart(p))
-        const next: WebPart[] = [...pinned]
-        if (rest.length) next.push({ k: 'process', parts: rest })
-        next.push(...parts.slice(processAt))
-        out.push({ id: id(), role: 'assistant', parts: next, durationMs: last ? m.durationMs : undefined })
-      } else {
-        out.push({ id: id(), role: 'assistant', parts, durationMs: last ? m.durationMs : undefined })
-      }
-    }
+    const next = keepLastText(parts)
+    if (next.length) out.push({ id: id(), role: 'assistant', parts: next, durationMs: last ? m.durationMs : undefined })
     parts = []
-    processAt = -1
   }
   const note = (text: string): void => {
     endText()
@@ -109,8 +100,6 @@ export function toWebMessages(m: DisplayMessage, index: number, running = false)
       if (b.text.trim()) out.push({ id: id(), role: 'user', text: b.text })
     } else if (b.kind === 'tool') {
       endText()
-      // 最后一个执行步骤之前的所有内容都算「工作过程」（同电脑端 splitProcess）。
-      processAt = parts.length
       if (b.name === 'present_files' && b.status === 'ok') {
         const paths = (b.args as { paths?: unknown } | null)?.paths
         if (Array.isArray(paths))

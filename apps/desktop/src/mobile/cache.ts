@@ -85,18 +85,29 @@ export function saveSnapshot(deskId: string, snap: DeskSnapshot): void {
   void set(`${deskId}:snap`, snap)
 }
 
-/** 发布前开发版的缓存里助手消息是整轮一段正文：转成 parts，免得升级后打开缓存的对话出错。 */
+/**
+ * 缓存升级：
+ * - 发布前开发版里助手消息是整轮一段正文：转成 parts，免得升级后打开缓存的对话出错。
+ * - 上一版把工作过程收进 { k: 'process' } 折叠块：现在过程旁白不下发。把折叠块摊开，再按同一套规则只留最后那段正文
+ *   （里面的交付文件、提示照留），这样老缓存打开也是「只剩最终回复」的样子。
+ */
 type LegacyReply = { id: string; role: 'assistant'; text?: string; notes?: string[]; files?: WebDelivered[]; durationMs?: number }
 
 function upgrade(m: WebMessage): WebMessage {
-  if (m.role !== 'assistant' || Array.isArray(m.parts)) return m
-  const old = m as unknown as LegacyReply
-  const parts: WebPart[] = [
-    ...(old.text ? [{ k: 'text' as const, text: old.text }] : []),
-    ...(old.files ?? []).map((file) => ({ k: 'file' as const, file })),
-    ...(old.notes ?? []).map((text) => ({ k: 'note' as const, text }))
-  ]
-  return { id: old.id, role: 'assistant', parts, durationMs: old.durationMs }
+  if (m.role !== 'assistant') return m
+  if (!Array.isArray(m.parts)) {
+    const old = m as unknown as LegacyReply
+    const parts: WebPart[] = [
+      ...(old.text ? [{ k: 'text' as const, text: old.text }] : []),
+      ...(old.files ?? []).map((file) => ({ k: 'file' as const, file })),
+      ...(old.notes ?? []).map((text) => ({ k: 'note' as const, text }))
+    ]
+    return { id: old.id, role: 'assistant', parts, durationMs: old.durationMs }
+  }
+  if (!m.parts.some((p) => (p as { k: string }).k === 'process')) return m
+  const flat = m.parts.flatMap((p) => ((p as { k: string }).k === 'process' ? ((p as unknown as { parts: WebPart[] }).parts ?? []) : [p]))
+  const keep = flat.map((p) => p.k).lastIndexOf('text')
+  return { ...m, parts: flat.filter((p, i) => p.k !== 'text' || i === keep) }
 }
 
 export async function loadHistory(deskId: string, sid: string): Promise<CachedHistory | undefined> {

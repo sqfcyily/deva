@@ -406,31 +406,6 @@ button.info__r:active:not(:disabled) { background: var(--bg-hover); }
 @keyframes dot { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 .note--center { text-align: center; padding: 12px 20px 24px; }
 
-/*
- * 工作过程折叠条：一轮里最后一次工具调用之前的说明文字（电脑端的「工作过程」）。
- * 收起时只有一行灰字，点开才展开原文——用户要的是结果，不是过程。
- */
-.proc { display: flex; flex-direction: column; }
-.proc__pill {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: 4px 10px 4px 6px;
-  border-radius: 999px;
-  background: var(--bg-inset);
-  color: var(--fg-subtle);
-  font-size: 12.5px;
-  line-height: 18px;
-}
-.proc__chev { flex: none; transition: transform .15s; }
-.proc__pill.is-open .proc__chev { transform: rotate(180deg); }
-.proc__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proc__body { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 2px; }
-/* 展开后里面的气泡同样不淡入：它们是已经显示过又重新展开的内容 */
-.proc__body .bb { opacity: .82; }
-
 /* Markdown */
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }

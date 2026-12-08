@@ -17,9 +17,6 @@ const STR = {
   later: ['以后再说', 'Later'],
   yesterday: ['昨天', 'Yesterday'],
   justNow: ['刚刚', 'Just now'],
-  // 工作过程折叠条：收起时只留一行提示，点开看原文
-  processShow: ['工作过程（{n} 段）', 'How it worked ({n})'],
-  processHide: ['收起工作过程', 'Hide how it worked'],
   // 连接
   connectingTitle: ['正在连接', 'Connecting'],
   stepTicket: ['验证二维码', 'Verify the QR code'],

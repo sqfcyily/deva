@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlarmClock, ChevronDown, ChevronLeft, MoreHorizontal } from 'lucide-react'
+import { AlarmClock, ChevronLeft, MoreHorizontal } from 'lucide-react'
 import type { WebDelivered, WebMessage, WebPart, WebPersona } from '../shared/remote-web'
 import type { Store } from './App'
 import { Avatar, MemberFace, SessionFace } from './avatar'
@@ -15,8 +15,9 @@ import { LivePromptSlot, Receipt } from './receipt'
 import { fmtDuration, t } from './strings'
 
 /**
- * 对话页（同 IM）：你发的消息在右侧气泡；助手的一轮按段拆成多条回复，左侧头像 + 气泡，写完一段就出现一段。
- * 执行步骤不显示，进行中只在最后显示三个跳动的点（连不上电脑时点停下）。标题栏只放头像和标题，
+ * 对话页（同 IM）：你发的消息在右侧气泡；助手的回复在左侧头像 + 气泡里，一轮只显示最后那段正文（最终回复）。
+ * 执行步骤不显示，工作过程中的旁白也不留——电脑每推来一次就换成最新那段，回复写完就只剩结论。
+ * 进行中只在最后显示三个跳动的点（连不上电脑时点停下）。标题栏只放头像和标题，
  * 角色、文件夹、模型等在右上角「更多」里。消息从顶部往下排；发出的消息立刻显示，电脑收下后换成对话记录里那条。
  * 历史按页拉（先显示本机缓存），滚到顶自动往前翻；进行中写完一段电脑就把这一轮推来。
  * 进入对话之后新到的气泡淡入，停在底部时平滑跟到底。
@@ -376,7 +377,6 @@ const Reply = memo(function Reply({
 function Part({ p, enter, onOpen }: { p: WebPart; enter: boolean; onOpen: (file: WebDelivered) => void }): React.JSX.Element {
   const [fresh] = useState(enter)
   if (p.k === 'receipt') return <Receipt r={p} />
-  if (p.k === 'process') return <Process parts={p.parts} enter={fresh} onOpen={onOpen} />
   const cls = fresh ? ' is-new' : ''
   if (p.k === 'text')
     return (
@@ -386,42 +386,4 @@ function Part({ p, enter, onOpen }: { p: WebPart; enter: boolean; onOpen: (file:
     )
   if (p.k === 'file') return <FileCard file={p.file} onOpen={() => onOpen(p.file)} className={fresh ? 'is-new' : undefined} />
   return <div className={`note${cls}`}>{p.text}</div>
-}
-
-/**
- * 工作过程：本轮最后一次工具调用之前那些说明文字，压成一条可展开的折叠行，默认收起。
- *
- * 电脑端是「工作过程」折叠条；手机上原本每次工具调用就断一个气泡，一轮能冒出七八条旁白。
- * 收起时只留一行灰字提示，点一下展开原文（沿用成员卡的 .mfold 折叠动画，见 mobile.css）。
- */
-function Process({
-  parts,
-  enter,
-  onOpen
-}: {
-  parts: WebPart[]
-  enter: boolean
-  onOpen: (file: WebDelivered) => void
-}): React.JSX.Element {
-  const [open, setOpen] = useState(false)
-  const paragraphs = parts.filter((p) => p.k === 'text' && p.text.trim()).length
-  return (
-    <div className={`proc${enter ? ' is-new' : ''}`}>
-      <button className={`proc__pill${open ? ' is-open' : ''}`} onClick={() => setOpen((v) => !v)}>
-        <ChevronDown className="proc__chev" size={14} />
-        <span className="proc__text">
-          {open ? t('processHide') : t('processShow', { n: String(paragraphs) })}
-        </span>
-      </button>
-      <div className={`mfold${open ? '' : ' is-shut'}`}>
-        <div className="mfold__in">
-          <div className="proc__body">
-            {parts.map((p, i) => (
-              <Part key={i} p={p} enter={false} onOpen={onOpen} />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  )
 }
