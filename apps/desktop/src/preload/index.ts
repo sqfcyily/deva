@@ -254,6 +254,23 @@ export interface SkillImportResult {
   error?: string
 }
 
+/** 技能写入入参（角色专属技能新建 / 编辑）。 */
+export interface SkillUpsertInput {
+  id?: string
+  name: string
+  description?: string
+  trigger?: string
+  allowedTools?: string[]
+  instructions?: string
+  enabled?: boolean
+}
+
+/** 角色专属技能目录变化事件载荷。 */
+export interface PersonaSkillsChangedPayload {
+  personaId: string | null
+  skills: SkillRecord[]
+}
+
 /** Agent 提示词记录（与 services/personas.ts 的 PersonaRecord 对齐）。 */
 export interface PersonaRecord {
   id: string
@@ -698,6 +715,26 @@ const api = {
       const listener = (_e: unknown, skills: SkillRecord[]): void => cb(skills)
       ipcRenderer.on('skills:changed', listener)
       return () => ipcRenderer.removeListener('skills:changed', listener)
+    }
+  },
+  /** 角色专属技能（~/.deva/personas/skills/<personaId>）：独立于全局技能，仅该角色可读。 */
+  personaSkills: {
+    list: (personaId: string): Promise<SkillRecord[]> =>
+      ipcRenderer.invoke('persona-skills:list', personaId),
+    get: (personaId: string, id: string): Promise<SkillRecord | null> =>
+      ipcRenderer.invoke('persona-skills:get', personaId, id),
+    upsert: (personaId: string, input: SkillUpsertInput): Promise<SkillRecord | null> =>
+      ipcRenderer.invoke('persona-skills:upsert', personaId, input),
+    import: (personaId: string): Promise<SkillImportResult> =>
+      ipcRenderer.invoke('persona-skills:import', personaId),
+    remove: (personaId: string, id: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('persona-skills:remove', personaId, id),
+    setEnabled: (personaId: string, id: string, enabled: boolean): Promise<{ ok: true }> =>
+      ipcRenderer.invoke('persona-skills:set-enabled', personaId, id, enabled),
+    onChanged: (cb: (payload: PersonaSkillsChangedPayload) => void): (() => void) => {
+      const listener = (_e: unknown, payload: PersonaSkillsChangedPayload): void => cb(payload)
+      ipcRenderer.on('persona-skills:changed', listener)
+      return () => ipcRenderer.removeListener('persona-skills:changed', listener)
     }
   },
   /** 本机用户资料（个人资料面板）：头像 spec 存 config.json，图片另存 ~/.deva/profile/。 */

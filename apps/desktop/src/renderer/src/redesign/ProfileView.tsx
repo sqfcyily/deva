@@ -27,6 +27,7 @@ import { PersonaFolderField } from './PersonaFolderField'
 import { PersonaPromptPage, PersonaPromptRow } from './PersonaPrompt'
 import { useMemoryList } from './memory-editor'
 import { RoleMemoryList } from './RoleMemoryTab'
+import { RoleSkillsTab, usePersonaSkills } from './RoleSkillsTab'
 
 /**
  * 角色编辑器打开态：新建 / 编辑（带原对象）/ 确认名片（propose：预填 LLM 草稿，接受才落盘）。
@@ -38,8 +39,8 @@ export type EditorState =
   | { mode: 'propose'; draft: AgentDraft; toolId: string }
 
 /* ============================ 中列：角色资料卡 ============================ */
-/** 资料卡下方的标签：与该角色的对话 / 它的专属能力 / 它的角色记忆。 */
-type ProfileTab = 'chats' | 'caps' | 'memory'
+/** 资料卡下方的标签：与该角色的对话 / 它的专属技能 / 它的专属能力 / 它的角色记忆。 */
+type ProfileTab = 'chats' | 'skills' | 'caps' | 'memory'
 
 /**
  * 角色资料卡：头像与名字并排、操作按钮，下面用「对话 / 能力」两个标签切换，一次只看一块。
@@ -92,13 +93,18 @@ export function ProfileView({
     ],
     [skills, mcp, persona.id, t]
   )
+  // 角色专属技能（独立于全局技能，仅该角色可读，常驻标签页便于随时配置）。
+  const roleSkills = usePersonaSkills(persona.id)
   // 角色记忆（对比稿 design/memory-ui.html 方案 ①）：有记忆才显示「记忆」标签。
   const memList = useMemoryList({ personaId: persona.id })
   const memCount = memList.mem?.entries.length ?? 0
   // 没有专属能力 / 没有记忆就不显示对应标签；之前停在那里的回到「对话」。
   const current: ProfileTab =
     (tab === 'caps' && !caps.length) || (tab === 'memory' && !memCount) ? 'chats' : tab
-  const tabs: [ProfileTab, string, number][] = [['chats', t('cf.profileTabChats'), convs.length]]
+  const tabs: [ProfileTab, string, number][] = [
+    ['chats', t('cf.profileTabChats'), convs.length],
+    ['skills', t('cf.profileTabSkills'), roleSkills.skills.length]
+  ]
   if (caps.length) tabs.push(['caps', t('cf.profileTabCaps'), caps.length])
   if (memCount) tabs.push(['memory', t('cf.profileTabMemory'), memCount])
   const noConvs =
@@ -175,6 +181,13 @@ export function ProfileView({
                   </button>
                 ))
               )
+            ) : current === 'skills' ? (
+              <RoleSkillsTab
+                personaId={persona.id}
+                skills={roleSkills.skills}
+                setSkills={roleSkills.setSkills}
+                refresh={roleSkills.refresh}
+              />
             ) : current === 'memory' ? (
               <RoleMemoryList personaId={persona.id} list={memList} />
             ) : (

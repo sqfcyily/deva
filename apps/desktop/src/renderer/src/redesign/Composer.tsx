@@ -29,6 +29,7 @@ import {
   type ComposerTrigger
 } from './composer-editor'
 import { AttachmentList } from './attachments'
+import { usePersonaSkills } from './RoleSkillsTab'
 import type { Persona } from '../mock/extensions'
 import { TodoCapsule } from '../features/chat/Todos'
 import { BackgroundCapsule } from '../features/chat/BackgroundTasks'
@@ -317,12 +318,42 @@ export const Composer = memo(function Composer({
 }): React.JSX.Element {
   const { t, locale } = useI18n()
   const { skills: allSkills } = useExtensions()
-  // 本对话角色能用的技能（已启用、且可用角色含该角色；内置恒可用）——同主进程的过滤，/ 联想与上色只认它们。
+  // 本对话角色能用的技能（专属技能优先 + 已启用且对本角色开放的全局/内置技能）——同主进程的过滤，/ 联想与上色只认它们。
   const ownerId = roleId ?? owner?.id ?? DEFAULT_PERSONA_ID
-  const skills = useMemo(
-    () => allSkills.filter((s) => s.enabled && (s.source === 'builtin' || rolesAllow(s.roles, ownerId))),
-    [allSkills, ownerId]
-  )
+  const { skills: exclusiveSkills } = usePersonaSkills(ownerId)
+  const skills = useMemo(() => {
+    const seen = new Set<string>()
+    const out: typeof allSkills = []
+    for (const s of exclusiveSkills) {
+      if (!s.enabled) continue
+      const key = s.name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({
+        id: s.id,
+        name: s.name,
+        desc: s.description,
+        trigger: s.trigger,
+        allowedTools: s.allowedTools,
+        license: s.license ?? '',
+        compatibility: s.compatibility ?? '',
+        metadata: s.metadata ?? {},
+        instructions: s.instructions,
+        scope: 'global',
+        source: 'custom',
+        enabled: s.enabled,
+        roles: [ownerId]
+      })
+    }
+    for (const s of allSkills) {
+      if (!s.enabled || (s.source !== 'builtin' && !rolesAllow(s.roles, ownerId))) continue
+      const key = s.name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(s)
+    }
+    return out
+  }, [allSkills, exclusiveSkills, ownerId])
   const toast = useToast()
   const { insert: onInsert } = useChatActions()
   const [input, setInput] = useState('')
