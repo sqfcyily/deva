@@ -1375,6 +1375,7 @@ const zhCN: MessageTree = {
     attachSkipped: '以下文件类型不支持或过大，未添加：{names}',
     attachView: '查看 {name}',
     attachFolder: '文件夹',
+    attachMore: '查看全部 {n} 个附件',
     // 应用内看大图（点附件缩略图打开）
     viewer: {
       title: '查看图片',
@@ -2918,6 +2919,7 @@ const en: MessageTree = {
     attachSkipped: 'Skipped unsupported or oversized files: {names}',
     attachView: 'View {name}',
     attachFolder: 'Folder',
+    attachMore: 'View all {n} attachments',
     viewer: {
       title: 'Image viewer',
       prev: 'Previous (←)',

@@ -879,6 +879,7 @@ export const Composer = memo(function Composer({
           />
           {/* 待发附件：图片缩略图（点开看大图）在前，文件 / 文件夹卡片在后；悬停露出右上角的移除键。 */}
           <AttachmentList
+            key={sessionId}
             variant="composer"
             entries={pending.map((p) => ({
               id: p.path,

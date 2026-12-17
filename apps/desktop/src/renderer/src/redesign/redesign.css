@@ -3529,11 +3529,56 @@ button.cf-mask__pill:hover {
 /* ---------------------------- Composer 附件贴片行 ---------------------------- */
 /* ---------------------------- 附件：图片缩略图 + 文件卡片（见 attachments.tsx） ---------------------------- */
 /* 输入框与消息里同一套：图片是缩略图（点开看大图），文件 / 文件夹是卡片（类型图标 + 名称 + 类型与大小）。 */
+/* 输入框里的待发附件只占一行（不换行、不撑高）：放不下的收进末尾的「+N」方块，点开在上方浮出完整列表，
+   输入框与发送键始终可见（见 attachments.tsx 的 fitAttachCount）。 */
 .cf-composer__files {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   margin-bottom: 10px;
+}
+/* 折叠行末尾的「+N」方块：同缩略图大小，点开 / 收起完整附件列表 */
+.cf-att__more {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.cf-att__more:hover,
+.cf-att__more.is-open {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+/* 完整附件列表：贴着输入盒上沿浮出，与输入盒同宽，内部滚动；不遮住下方的输入框与发送键 */
+.cf-attpanel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  animation: cf-mcard-in 0.14s ease;
 }
 /* 输入框里的引用条（右键「引用」，同 TG 的回复条），在待发附件之后、文字之前：左竖线 + 灰字一行（同消息里的引用 .cf-msg__quote），
    超出省略、悬停看全文；右侧 ✕ 取消。一次一条，发送时以 `> ` 引用拼在消息开头 */

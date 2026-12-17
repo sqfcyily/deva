@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AppWindow,
@@ -328,9 +328,44 @@ export interface AttachEntry {
   src?: ImageSource
 }
 
+/** 一项是不是带图源的图片（图片画缩略图，其余画文件卡片）。 */
+function isImageEntry(e: AttachEntry): e is AttachEntry & { src: ImageSource } {
+  return e.kind === 'image' && !!e.src
+}
+
+/** 输入框附件折叠行：缩略图 56、文件卡片 216（见 .cf-fcard）、「+N」方块 56，间距 8。 */
+const ATT_GAP = 8
+const ATT_THUMB_W = 56
+const ATT_CARD_W = 216
+const ATT_MORE_W = 56
+
+/**
+ * 按输入框里的可用宽度算出折叠行能直接摆下几项：全都放得下返回全部；否则给末尾的「+N」方块留出位置，
+ * 前面的尽量多放。宽度未知（尚未量到）时不折叠。
+ */
+function fitAttachCount(entries: AttachEntry[], width: number): number {
+  if (!entries.length || width <= 0) return entries.length
+  const widths = entries.map((e) => (isImageEntry(e) ? ATT_THUMB_W : ATT_CARD_W))
+  const all = widths.reduce((sum, w) => sum + w, 0) + ATT_GAP * (entries.length - 1)
+  if (all <= width) return entries.length
+  const room = width - ATT_MORE_W - ATT_GAP
+  let used = 0
+  let k = 0
+  for (let i = 0; i < entries.length; i++) {
+    const next = used + (i > 0 ? ATT_GAP : 0) + widths[i]
+    if (next > room) break
+    used = next
+    k++
+  }
+  return k
+}
+
 /**
  * 附件区：图片缩略图在前，文件卡片在后。composer 给 onRemove（每项右上角可移除）；sent 靠右对齐、不可移除。
  * 点任一缩略图在应用内看大图，同一处的几张图可左右切换。
+ *
+ * 输入框里的附件只占一行：放不下的收进末尾的「+N」方块（不换行、不撑高），点它在上方浮出完整附件列表，
+ * 输入框与发送键始终留在原位；消息里的附件仍全部展开。
  */
 export function AttachmentList({
   entries,
@@ -341,45 +376,115 @@ export function AttachmentList({
   variant: 'composer' | 'sent'
   onRemove?: (id: string) => void
 }): React.JSX.Element | null {
+  const { t } = useI18n()
   const [viewing, setViewing] = useState<number | null>(null)
-  const images = entries.filter((e): e is AttachEntry & { src: ImageSource } => e.kind === 'image' && !!e.src)
-  const files = entries.filter((e) => !(e.kind === 'image' && e.src))
+  const [expanded, setExpanded] = useState(false)
+  const [rowW, setRowW] = useState(0)
+  const ref = useRef<HTMLDivElement>(null)
+  const images = entries.filter(isImageEntry)
+  const files = entries.filter((e) => !isImageEntry(e))
   const items: ViewerItem[] = images.map((e) => ({ src: e.src, name: e.name, size: e.size }))
-  if (!entries.length) return null
+  /** 图片在 images 里的下标（点开看大图、左右切换用）。 */
+  const imageIndex = new Map<string, number>(images.map((e, i) => [e.id, i]))
+  const hasEntries = entries.length > 0
 
-  const thumbs = images.map((e, i) => (
-    <Thumb
-      key={e.id}
-      item={items[i]}
-      variant={variant}
-      onOpen={() => setViewing(i)}
-      onRemove={onRemove ? () => onRemove(e.id) : undefined}
-    />
-  ))
-  const cards = files.map((e) => (
-    <FileCard
-      key={e.id}
-      name={e.name}
-      kind={e.kind}
-      size={e.size}
-      title={e.title}
-      sent={variant === 'sent'}
-      onRemove={onRemove ? () => onRemove(e.id) : undefined}
-    />
-  ))
+  // 量折叠行的宽度（窗口或侧栏改宽时跟着变），据此决定这一行放几项。
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!hasEntries || variant !== 'composer' || !el) return
+    const measure = (): void => setRowW(el.clientWidth)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [hasEntries, variant])
+
+  const previewCount = variant === 'composer' ? fitAttachCount(entries, rowW) : entries.length
+  const overflow = variant === 'composer' && previewCount < entries.length
+  const panelOpen = expanded && overflow
+
+  // 删除附件直到不再溢出：面板收起并复位，下次再溢出从收起态开始。
+  useEffect(() => {
+    if (!overflow && expanded) setExpanded(false)
+  }, [overflow, expanded])
+
+  // 完整附件列表打开时：点外面或按 Esc 收起（捕获阶段抢在输入框的双击 Esc 回滚之前）。
+  // 看大图开着时不抢 Esc，由看大图自己处理。
+  useEffect(() => {
+    if (!panelOpen || viewing !== null) return
+    const onDown = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) setExpanded(false)
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      setExpanded(false)
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [panelOpen, viewing])
+
+  if (!hasEntries) return null
+
+  const renderEntry = (e: AttachEntry): React.JSX.Element => {
+    const idx = imageIndex.get(e.id)
+    if (idx !== undefined) {
+      return (
+        <Thumb
+          key={e.id}
+          item={items[idx]}
+          variant={variant}
+          onOpen={() => setViewing(idx)}
+          onRemove={onRemove ? () => onRemove(e.id) : undefined}
+        />
+      )
+    }
+    return (
+      <FileCard
+        key={e.id}
+        name={e.name}
+        kind={e.kind}
+        size={e.size}
+        title={e.title}
+        sent={variant === 'sent'}
+        onRemove={onRemove ? () => onRemove(e.id) : undefined}
+      />
+    )
+  }
   const viewer =
     viewing !== null && items.length > 0 ? (
       <ImageViewer items={items} index={Math.min(viewing, items.length - 1)} onClose={() => setViewing(null)} />
     ) : null
 
-  if (variant === 'composer')
+  if (variant === 'composer') {
+    const moreLabel = t('cf.attachMore').replace('{n}', String(entries.length))
     return (
-      <div className="cf-composer__files">
-        {thumbs}
-        {cards}
+      <div className="cf-composer__files" ref={ref}>
+        {entries.slice(0, previewCount).map(renderEntry)}
+        {overflow && (
+          <button
+            type="button"
+            className={`cf-att cf-att__more${panelOpen ? ' is-open' : ''}`}
+            title={moreLabel}
+            aria-label={moreLabel}
+            aria-expanded={panelOpen}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            +{entries.length - previewCount}
+          </button>
+        )}
+        {panelOpen && <div className="cf-attpanel">{entries.map(renderEntry)}</div>}
         {viewer}
       </div>
     )
+  }
+  const thumbs = images.map(renderEntry)
+  const cards = files.map(renderEntry)
   return (
     <div className="cf-sent">
       {thumbs.length > 0 && <div className="cf-sent__row">{thumbs}</div>}
