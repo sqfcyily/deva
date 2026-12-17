@@ -7,6 +7,23 @@ import type { EffortLevel } from '../../../preload'
  * 服务商清单/模型/默认模型为内存状态（种子来自 mock/models）；
  * **API 密钥不进渲染层**——只经 window.deva.secrets 交主进程加密保存，这里仅持有「是否已配置」的布尔态。
  */
+/**
+ * 一次模型清单核对的结果。
+ *
+ * `ok:false` 的每种原因都要能区分开，因为它们的处置完全不同：密钥错了要去改密钥，
+ * 连不上要查网络，服务不支持清单接口则这件事根本做不了——这三种都不是「模型失效」。
+ */
+export interface ModelCheckResult {
+  ok: boolean
+  /** 这次新标记为失效的模型 id。 */
+  missing: string[]
+  /** 这次因重新出现而清掉标记的模型 id。 */
+  restored: string[]
+  /** ok:false 时的原因：auth（密钥）/ network（连不上）/ unsupported（不支持清单接口）/ empty（清单为空）。 */
+  reason?: 'auth' | 'network' | 'unsupported' | 'empty'
+  message?: string
+}
+
 interface ModelsContextValue {
   providers: Provider[]
   selectedProviderId: string
@@ -53,6 +70,14 @@ interface ModelsContextValue {
   applyPreset: (providerId: string, preset: Provider) => void
   /** 删除服务商（含其密钥、悬空默认模型的清理）；官方预置恢复为初始状态而不移出清单。 */
   removeProvider: (id: string) => void
+  /**
+   * 核对该服务商的上游模型清单，给「清单里已经没有」的模型打上标记（`missingAt`），
+   * 并把重新出现的模型的标记清掉。不会删除任何模型。
+   *
+   * 结果里的 `ok` 只表示**这次核对本身是否有效**：密钥无效、连不上、服务不支持清单接口，
+   * 一律 `ok:false` 且不改动任何标记——不能因为一次失败的请求就把用户的模型全标成失效。
+   */
+  checkProviderModels: (providerId: string) => Promise<ModelCheckResult>
   // 密钥（安全存储，不回显明文）
   hasKey: (providerId: string) => boolean
   setApiKey: (providerId: string, key: string) => Promise<{ ok: boolean; available: boolean }>
@@ -235,7 +260,10 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
           ...p,
           models: p.models.map((mm) => {
             if (mm.id !== mid) return mm
-            const next = { ...mm, ...patch }
+            // 用户亲手改过这个模型（改名 / 改窗口 / 改输出上限），说明他知道自己在用什么，
+            // 之前「可能已下线」的判定就不再有效——清掉标记，别让一条过期提示一直挂着。
+            const { missingAt: _stale, ...rest } = mm
+            const next = { ...rest, ...patch }
             // 恢复自动：删键而不是留 undefined，落盘的配置里不残留空字段。
             if (next.contextWindow === undefined) delete next.contextWindow
             if (next.maxOutput === undefined) delete next.maxOutput
@@ -289,6 +317,61 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
           delete next[id]
           return next
         })
+      },
+      checkProviderModels: async (providerId) => {
+        const provider = providers.find((p) => p.id === providerId)
+        if (!provider) return { ok: false, missing: [], restored: [], reason: 'unsupported' }
+        // 决策模型服务商没有模型清单（同 ModelSettings 里新增模型处的处理）。
+        if ((provider.purpose ?? 'llm') !== 'llm') {
+          return { ok: false, missing: [], restored: [], reason: 'unsupported' }
+        }
+        let res: Awaited<ReturnType<typeof window.deva.provider.listModels>>
+        try {
+          res = await window.deva.provider.listModels({
+            adapter: provider.adapter as 'anthropic' | 'openai' | 'responses',
+            providerId,
+            baseURL: provider.apiHost
+          })
+        } catch {
+          return { ok: false, missing: [], restored: [], reason: 'network' }
+        }
+        // 关键：只有「拿到了非空清单」才算这次核对有效。其余一律视为核对失败，不动任何标记。
+        if (!res.ok) {
+          const reason = res.kind === 'auth' || res.kind === 'network' ? res.kind : 'unsupported'
+          return { ok: false, missing: [], restored: [], reason, message: res.message }
+        }
+        const ids = res.models ?? []
+        if (ids.length === 0) {
+          return { ok: false, missing: [], restored: [], reason: 'empty' }
+        }
+        // 精确比对 id：不做大小写归一，Ollama 的 qwen3:8b 之类用模糊匹配会误判。
+        const upstream = new Set(ids)
+        const now = Date.now()
+        const missing: string[] = []
+        const restored: string[] = []
+        // 一次算出全部变更，最后只 setProviders 一次——避免 N 个模型各触发一次整段落盘。
+        const nextProviders = providers.map((p) => {
+          if (p.id !== providerId) return p
+          return {
+            ...p,
+            models: p.models.map((mm) => {
+              const exists = upstream.has(mm.id)
+              if (!exists && mm.missingAt === undefined) {
+                missing.push(mm.id)
+                return { ...mm, missingAt: now }
+              }
+              if (exists && mm.missingAt !== undefined) {
+                restored.push(mm.id)
+                const next = { ...mm }
+                delete next.missingAt
+                return next
+              }
+              return mm
+            })
+          }
+        })
+        if (missing.length || restored.length) setProviders(nextProviders)
+        return { ok: true, missing, restored }
       },
       applyPreset: (pid, preset) =>
         patchProvider(pid, (p) => ({
