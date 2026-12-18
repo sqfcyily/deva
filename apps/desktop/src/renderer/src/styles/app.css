@@ -3116,6 +3116,60 @@ button.tl__line:hover {
 .tl__compaction-toggle {
   color: var(--accent);
 }
+/* 清空上下文分隔线：与压缩提示同构（线 + 中间一行文字），但文案是「不再发给模型」，
+ * 故用主题色描边强调这是当前上下文真正的起点；右侧带「撤销清空 / 从此处分支」两个按钮。 */
+.msg__cleared {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+.msg__cleared-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+.msg__cleared-line::before,
+.msg__cleared-line::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.msg__cleared-text {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+/* 没有按钮时（非最后一条清空标记）删掉右半段线，文字靠中——否则右侧那条线毫无意义。 */
+.msg__cleared-line:has(> .msg__cleared-text:only-child)::after {
+  display: none;
+}
+.msg__cleared-acts {
+  flex: none;
+  display: inline-flex;
+  gap: var(--space-2);
+}
+.msg__cleared-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  font-size: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.msg__cleared-btn:hover {
+  color: var(--fg);
+  border-color: var(--border-strong);
+}
 /* 待批准计划卡（exit_plan）：以 accent 观感呼应问答卡（.ask），区别于 warning 权限卡。
  * 已决态（is-decided）淡化边框与底色、隐藏操作按钮，仅留计划正文与状态徽标。 */
 .msg__plan {

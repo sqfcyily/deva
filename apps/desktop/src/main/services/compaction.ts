@@ -45,12 +45,16 @@ export interface CompactModelConfig {
 // 标记、真实用户轮与「模型看到的部分」在叶子模块 model-view.ts（chat-store 存盘拆分也要用），这里转出。
 export {
   AUTO_MARKER,
+  CLEAR_MARKER,
   COMPACT_MARKER,
   isAutoNudge,
+  isClearedMarker,
   isCompactionSummary,
+  lapStartOf,
   lastTurnStart,
   modelMessages,
-  modelStart
+  modelStart,
+  stripThinkingBeforeLap
 } from './model-view'
 
 /**

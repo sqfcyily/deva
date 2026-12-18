@@ -28,6 +28,7 @@ import {
   displaySummary,
   insertBody,
   isAutoNudge,
+  isClearedMarker,
   isCompactionSummary,
   isTaskNotification,
   NOTIFY_MARKER
@@ -321,6 +322,16 @@ export function toDisplayMessages(
         role: 'assistant',
         blocks: [{ kind: 'compaction', summary, ...(out.length === 0 ? { first: true } : {}) }]
       })
+      lastAssistant = null
+      return
+    }
+
+    // 清空上下文标记（带标记的 user 消息）：不删任何消息，只在边界画一条分隔线。
+    // `count` = 该标记之前的消息条数（界面文案「之上 N 条不再发给模型」用它）。
+    // 与压缩摘要不同：这里**不**把后续步骤并进同一气泡——清空之后的助手回复属于新的上下文，必须自己开一条。
+    if (isClearedMarker(m)) {
+      const block: DisplayBlock = { kind: 'cleared', count: curIndex }
+      out.push({ role: 'assistant', blocks: [block] })
       lastAssistant = null
       return
     }

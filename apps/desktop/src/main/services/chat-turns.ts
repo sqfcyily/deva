@@ -71,6 +71,7 @@ import {
 } from './checkpoints'
 import {
   compactSession,
+  lapStartOf,
   lastTurnStart,
   modelMessages,
   modelStart,
@@ -456,6 +457,24 @@ export async function runTurn(
     return ms
   }
 
+  // 上一轮没走到收尾（进程崩溃 / 被强杀 / 关窗途中被中止）：它留下的 turnOpen 仍是 true。
+  // 给那一段的**末尾**（= 崩溃时历史的长度）补一条「已中止」提示，让「继续」被认成同一轮次
+  // （见 model-view.ts 的 lapStartOf）——否则「轮次内保留思考」会在崩溃后把同一件事当成新一轮、把思考丢掉。
+  if (session.turnOpen) {
+    // 锚点 = 新一条用户消息的下标（`after` 的语义是「前方的消息条数」）。
+    // 起轮时新消息已经 push 进 history 了，故取 lastTurnStart 而不是 history.length。
+    const at = lastTurnStart(history)
+    const notices = (session.notices ??= [])
+    const dup = notices.some((nt) => nt.after === at && (nt.kind === 'error' || nt.code === 'aborted'))
+    if (at > 0 && !dup) {
+      notices.push({ after: at, kind: 'notice', code: 'aborted' })
+      session.notices = notices
+    }
+  }
+  // 本轮进行中标记（收尾时清掉，见 finally）：崩溃后下一次开轮据此知道「上一轮没答完」。
+  session.turnOpen = true
+  saveProject(sessionId)
+
   activeTurns.set(turnId, controller)
   busySessions.set(sessionId, turnId)
   busySince.set(sessionId, startedAt)
@@ -665,6 +684,8 @@ export async function runTurn(
       interactive: !unattended,
       allowAskUser: !unattended,
       allowSubagents: true,
+      // 「轮次内保留思考」的边界（见 model-view.ts 的 lapStartOf）：每步现算，轮中压缩会改下标。
+      lapStart: () => lapStartOf(history, session.notices ?? []),
       // 项目成员：主对话的交互轮附成员名单、受理成员工具；成员会话受理 read_main / report_to_main / reply_task。
       listMembers: !unattended && !isMember ? () => memberListing(sessionId) : undefined,
       memberTool: isMember
@@ -748,6 +769,8 @@ export async function runTurn(
     recordTurnNotice('error', message)
     replyError = message
   } finally {
+    // 本轮走到收尾：清掉「进行中」标记（见开轮时 session.turnOpen = true）。
+    session.turnOpen = undefined
     activeTurns.delete(turnId)
     remoteTurns.delete(turnId)
     turnWaitMs.delete(turnId)

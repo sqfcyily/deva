@@ -87,6 +87,8 @@ export function ChatFirstShell(): React.JSX.Element {
     setArchived,
     deleteSessions,
     deleteTurns,
+    undoClear,
+    branchFromClear,
     mountFocus,
     respondAsk,
     respondPlan,
@@ -713,6 +715,8 @@ export function ChatFirstShell(): React.JSX.Element {
                 onMountReq={respondMount}
                 onOpenProposal={openProposal}
                 onOpenAutotask={openAutotask}
+                onUndoClear={() => void undoClear()}
+                onBranchFromClear={() => void branchFromClear()}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}
                 onUnarchive={() => setArchived(currentSessionId, false)}
