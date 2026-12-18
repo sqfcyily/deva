@@ -1116,6 +1116,26 @@ const zhCN: MessageTree = {
     archive: '归档',
     unarchive: '移回对话列表',
     archivedTag: '已归档',
+    branch: {
+      all: '分叉对话',
+      previous: '分叉至上一完整轮',
+      here: '从这里分叉',
+      empty: '暂无完整轮次',
+      back: '返回来源对话',
+      children: '查看子分支',
+      shared: '分支会独立保存对话记录，但共用工作目录。修改或回滚文件会影响两个对话。',
+      confirm: '创建分支',
+      failed: '无法创建分支',
+      errors: {
+        unavailable: '此对话暂不支持分叉。',
+        busy: '正在处理对话历史，请稍后重试。',
+        empty: '请等第一轮对话结束后再分叉。',
+        unfinished: '这一轮尚未完成，可以选择之前的轮次。',
+        changed: '对话记录已变化，请重新选择分叉位置。',
+        incomplete: '历史记录不完整，请选择更早的轮次。',
+        'save-failed': '保存分支失败，请检查存储空间和工具结果文件。'
+      }
+    },
     archivedChats: '已归档对话',
     backToChats: '返回对话列表',
     undo: '撤销',
@@ -2671,6 +2691,26 @@ const en: MessageTree = {
     archive: 'Archive',
     unarchive: 'Move back to chats',
     archivedTag: 'Archived',
+    branch: {
+      all: 'Fork conversation',
+      previous: 'Fork through last completed turn',
+      here: 'Fork from here',
+      empty: 'No completed turns yet',
+      back: 'Back to original conversation',
+      children: 'View branches',
+      shared: 'The branch has its own chat history but shares the workspace. Editing or restoring files affects both chats.',
+      confirm: 'Create branch',
+      failed: 'Cannot create branch',
+      errors: {
+        unavailable: 'This chat cannot be forked.',
+        busy: 'Chat history is being updated. Try again shortly.',
+        empty: 'Wait for the first turn to finish.',
+        unfinished: 'This turn is still in progress. Choose an earlier turn.',
+        changed: 'Chat history changed. Choose the fork point again.',
+        incomplete: 'History is incomplete. Choose an earlier turn.',
+        'save-failed': 'Could not save the branch. Check available space and tool result files.'
+      }
+    },
     archivedChats: 'Archived chats',
     backToChats: 'Back to chats',
     undo: 'Undo',

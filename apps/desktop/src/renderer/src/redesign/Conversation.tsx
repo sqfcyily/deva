@@ -34,6 +34,8 @@ import {
 import { RewindModal } from './RewindModal'
 import { fill, useStableCallback } from './shell-common'
 import { ContextMenu } from './ContextMenu'
+import { useSessionBranching } from './useSessionBranching'
+import { SessionBranchControls } from './SessionBranchControls'
 import { type MemberEntry, MemberBar, type MemberWait, MemberAsks } from './MemberBar'
 import { TaskBar, TaskLogHead, MemberLogHead } from './TaskBar'
 import {
@@ -127,6 +129,7 @@ export function Conversation({
   onOpenProposal,
   onOpenAutotask,
   onDeleteTurns,
+  onOpenThread,
   archived,
   onUnarchive,
   attention,
@@ -170,6 +173,7 @@ export function Conversation({
   onOpenAutotask: (taskId: string) => void
   /** 按「轮」删除选中轮次（含破坏性确认）；返回是否已删（true=退出选择态并清空选择）。 */
   onDeleteTurns: (turnIndices: number[]) => Promise<boolean>
+  onOpenThread: (id: string) => void
   /** 当前对话已归档：标题栏显示「已归档」与「移回对话列表」。 */
   archived: boolean
   onUnarchive: () => void
@@ -519,6 +523,14 @@ export function Conversation({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [win])
 
+  const canFork = !archived && !taskView && !memberView && !currentSessionId.startsWith('task-')
+  const forkItems = useSessionBranching(
+    ctxMenu,
+    canFork && ctxMenu?.turn != null ? currentSessionId : undefined,
+    onOpenThread,
+    ctxMenu?.turn ?? undefined
+  )
+
   const exitSelect = (): void => {
     setSelecting(false)
     setSelected(new Set())
@@ -542,7 +554,7 @@ export function Conversation({
   // 聊天区右键：按当下情形组装菜单。
   // - 选中文字 → 提供「复制」（不论是否流式，复制只读无副作用）；
   // - 非流式且有内容 → 提供「选择删除」（流式/改写中删除会撞上正在变的 messages，故此时不给）。
-  // 选择态下让位给选择态自身交互；既无选中又不可删则不接管右键（放行系统默认菜单）。
+  // 流式时只允许分叉已完成轮次，不受删除条件影响。选择态下让位给选择交互。
   const onMsgsContextMenu = (e: React.MouseEvent): void => {
     // 只认真正点在对话区里的右键：挂到 body 的浮层（卡片里下拉框的选项列表等）在 React 树里仍是对话区的子孙，
     // 右键会冒泡上来误弹对话菜单。
@@ -551,11 +563,11 @@ export function Conversation({
     const sel = window.getSelection()
     const selection = (sel?.toString() ?? '').trim()
     const canDelete = !streaming && messages.length > 0
-    if (!selection && !canDelete) return
-    e.preventDefault()
     const hit = (e.target as HTMLElement).closest('[data-turn]') as HTMLElement | null
     const n = hit ? Number(hit.dataset.turn) : NaN
     const turn = Number.isInteger(n) && n >= 0 ? n : null
+    if (!selection && !canDelete && !(canFork && turn !== null)) return
+    e.preventDefault()
     setCtxMenu({ x: e.clientX, y: e.clientY, turn, selection, quote: selection ? quoteOf(sel) : '', canDelete })
   }
   // 复制选中文字到系统剪贴板：优先走原生 clipboard 桥（sandbox 下最稳），失败回退 navigator.clipboard。
@@ -787,6 +799,7 @@ export function Conversation({
               {/* 顶部只显示角色名称（去掉头像与描述行）；仍可点击打开资料卡。 */}
               <div className="cf-idbtn__name">{owner?.name ?? ''}</div>
             </button>
+            {canFork && <SessionBranchControls key={currentSessionId} onOpen={onOpenThread} />}
             <MemberBar
               members={members}
               sessionStates={sessionStates}
@@ -932,6 +945,7 @@ export function Conversation({
                     : [])
                 ]
               : []),
+            ...forkItems,
             // 落在某一轮上才给：回到的是「这一轮开始之前」，前言区（压缩摘要等）不算轮。
             ...(ctxMenu.canDelete && ctxMenu.turn !== null && canRewind
               ? [

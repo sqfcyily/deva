@@ -46,6 +46,7 @@ import {
   useHoverMenu,
   Avatar
 } from './shell-common'
+import { useSessionBranching } from './useSessionBranching'
 import { type CtxEntry, ContextMenu } from './ContextMenu'
 import { ThreadSelectBar, useThreadBatch, useThreadSelect } from './ThreadSelect'
 import { memberPersona } from './MemberBar'
@@ -269,6 +270,7 @@ export function Rail({
   const { t, locale } = useI18n()
   // 右键菜单态（对话/角色行共用一个，同一时刻至多一个）。
   const [menu, setMenu] = useState<RowMenu | null>(null)
+  const forkItems = useSessionBranching(menu, menu?.kind === 'thread' && !menu.archived ? menu.id : undefined, onOpenThread)
   // 搜索词：对话 / 角色 tab 共用一个输入框，但各记各的（检索对象不同，残留词会误导），切 tab 不清空。
   const [queries, setQueries] = useState(railSearchMemo.query)
   const query = queries[tab]
@@ -800,6 +802,7 @@ export function Rail({
                     icon: <Plus size={14} />,
                     onClick: () => startFresh(() => onNewChatFromThread(menu.id))
                   },
+                  ...forkItems,
                   {
                     label: t('cf.renameChat'),
                     icon: <Pencil size={14} />,
