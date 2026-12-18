@@ -13,6 +13,10 @@ import type {
   TakenInserts,
   ChatCompactRequest,
   ChatCreateSessionRequest,
+  ChatPrepareForkRequest,
+  ChatPrepareForkResult,
+  ChatForkSessionRequest,
+  ChatForkSessionResult,
   ChatSetModelRequest,
   ChatSetEffortRequest,
   ChatSetFocusRequest,
@@ -47,6 +51,10 @@ export type {
   TakenInserts,
   ChatCompactRequest,
   ChatCreateSessionRequest,
+  ChatPrepareForkRequest,
+  ChatPrepareForkResult,
+  ChatForkSessionRequest,
+  ChatForkSessionResult,
   ChatSetModelRequest,
   ChatSetEffortRequest,
   ChatSetFocusRequest,
@@ -140,6 +148,7 @@ export interface ChatSessionMeta {
   members?: MemberMeta[]
   /** 成员会话所属的主对话 id（成员会话不进左侧列表，故列表里的对话恒无此字段）。 */
   parentId?: string
+  branchParentId?: string
 }
 
 /** 项目成员（与 services/members.ts 的 MemberRef 对齐）。 */
@@ -810,6 +819,10 @@ const api = {
     compact: (req: ChatCompactRequest): Promise<{ turnId: string }> =>
       ipcRenderer.invoke('chat:compact', req),
     /** 立即建档一条空对话（对话优先外壳）：首发前即落盘，重启仍在。 */
+    prepareFork: (req: ChatPrepareForkRequest): Promise<ChatPrepareForkResult> =>
+      ipcRenderer.invoke('chat:prepare-fork', req),
+    forkSession: (req: ChatForkSessionRequest): Promise<ChatForkSessionResult> =>
+      ipcRenderer.invoke('chat:fork-session', req),
     createSession: (req: ChatCreateSessionRequest): Promise<{ ok: true }> =>
       ipcRenderer.invoke('chat:create-session', req),
     /** 切换本对话模型并立即落库（不等下一次发送）。 */

@@ -89,6 +89,7 @@ import {
   recordTurnDuration,
   busySessions,
   busySince,
+  compacting,
   backgroundSubagents,
   releasePending,
   shuttingDown,
@@ -298,15 +299,19 @@ export async function compactWithStatus(
   args: Parameters<typeof compactSession>[0]
 ): ReturnType<typeof compactSession> {
   let started = false
+  // 手动压缩由外层持锁，轮前 / 轮中自动压缩也要对只读分叉标记历史改写区间。
+  const held = compacting.has(sessionId)
   try {
     return await compactSession({
       ...args,
       onStart: () => {
         started = true
+        compacting.add(sessionId)
         emit(turnId, sessionId, { type: 'compacting', active: true })
       }
     })
   } finally {
+    if (started && !held) compacting.delete(sessionId)
     if (started) emit(turnId, sessionId, { type: 'compacting', active: false })
   }
 }

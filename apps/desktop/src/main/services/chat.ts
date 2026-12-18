@@ -1,3 +1,4 @@
+import { registerChatForkIpc } from './chat-fork'
 import type {
   AskOption,
   AskQuestion,
@@ -464,6 +465,7 @@ function answerMount(payload: MountResponse): boolean {
 }
 
 export function registerChatIpc(getWin: () => BrowserWindow | null): void {
+  registerChatForkIpc()
   setWindowGetter(getWin)
   // 渲染层只是总线的一个订阅者（远程通道是另一个，见 remote/hub.ts）。
   // 退出收尾期间窗口可能已销毁：此时回合仍在补结果 / 落盘，事件丢掉即可，绝不能因 send 抛错打断收尾。

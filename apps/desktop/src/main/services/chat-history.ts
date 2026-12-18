@@ -11,7 +11,7 @@ import {
 import {
   isAutoNudge,
   isCompactionSummary
-} from './compaction'
+} from './model-view'
 
 /**
  * 一条 provider 消息是否为「一轮的起点」（= 一条真实用户消息，恰好对应展示层一个用户气泡）。
