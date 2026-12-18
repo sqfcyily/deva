@@ -1,0 +1,42 @@
+.cf-branches {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+  -webkit-app-region: no-drag;
+}
+
+.cf-branches > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  height: 26px;
+  padding: 0 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cf-branches > button:hover,
+.cf-branches > button[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.cf-branches__parent {
+  min-width: 27px;
+  max-width: min(16vw, 165px);
+}
+
+.cf-branches__parent svg {
+  flex: none;
+}
+
+.cf-branches__parent span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

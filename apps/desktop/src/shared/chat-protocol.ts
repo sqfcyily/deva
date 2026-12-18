@@ -184,6 +184,29 @@ export interface ChatRewindApplyRequest {
   force?: string[]
 }
 
+/** 右键时固定目标。省略轮次表示最后一个已完成轮次，轮次从零开始。 */
+export interface ChatPrepareForkRequest {
+  sourceSessionId: string
+  targetTurnIndex?: number
+}
+
+export interface ChatForkSessionRequest {
+  sourceSessionId: string
+  targetTurnIndex: number
+  targetAnchor: string
+}
+
+export type ChatForkFailure = {
+  ok: false
+  reason: 'unavailable' | 'busy' | 'empty' | 'unfinished' | 'changed' | 'incomplete' | 'save-failed'
+}
+
+export type ChatPrepareForkResult =
+  | { ok: true; request: ChatForkSessionRequest; previous: boolean }
+  | ChatForkFailure
+
+export type ChatForkSessionResult = { ok: true; sessionId: string } | ChatForkFailure
+
 /** 立即建档一条空对话（对话优先外壳：绑定信息随之落库，首发前即持久化）。见 chat:create-session。 */
 export interface ChatCreateSessionRequest {
   sessionId: string
