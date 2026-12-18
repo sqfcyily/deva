@@ -229,6 +229,26 @@ async function checkPersistence(t, ui) {
     assert.equal((await chat('loadSession', all.sessionId, null)).filter(m => m.role === 'user').length, 2)
   })
 
+  await t.test('分支的只读提案标记随会话回滚和撤销同步', async () => {
+    const source = read('cards')
+    const prepared = await prepare('cards')
+    assert(prepared.ok)
+    const branch = await chat('forkSession', prepared.request)
+    assert(branch.ok)
+    const sessionId = branch.sessionId
+    assert.deepEqual(read(sessionId).forkedCards, ['A', 'B'])
+    for (const turn of [1, 0]) {
+      const rolled = await chat('rewindApply', { sessionId, turn, mode: 'conversation' })
+      assert(rolled.ok)
+      assert.deepEqual(read(sessionId).forkedCards ?? [], turn ? ['A'] : [])
+      const undone = await chat('rewindUndo', sessionId)
+      assert(undone.ok)
+      assert.deepEqual(read(sessionId).forkedCards, ['A', 'B'])
+      assert.doesNotMatch(JSON.stringify(undone.messages), /"pending"/)
+    }
+    assert.deepEqual(read('cards'), source)
+  })
+
   await t.test('索引写入受阻，列表和来源不变', async () => {
     const count = (await chat('listSessions', null)).length
     const before = read('design')

@@ -152,6 +152,7 @@ export interface RewindUndo {
     messages: Message[]
     notices: StoredNotice[] | undefined
     proposals: StoredSession['proposals']
+    forkedCards: StoredSession['forkedCards']
     asks: StoredSession['asks']
     summaries: StoredSession['summaries']
     delivered: StoredSession['delivered']
@@ -203,7 +204,7 @@ export function emit(turnId: string, sessionId: string, event: ChatStreamEvent):
   publishChatEvent({ turnId, sessionId, event })
 }
 
-/** 正在手动压缩（/compact）的会话：期间不为后台任务通知起轮，免得与压缩同时改写 messages。 */
+/** 手动或自动压缩中的会话：期间不分叉，也不为后台任务通知起轮。 */
 export const compacting = new Set<string>()
 
 /** 正在执行回滚 / 撤销的会话：防同一会话的两次回滚交错，期间也不起轮。 */

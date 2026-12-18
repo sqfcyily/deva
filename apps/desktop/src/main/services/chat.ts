@@ -168,6 +168,7 @@ function deleteTurns(s: StoredSession, turnIndices: number[]): void {
     s.messages = []
     s.notices = []
     s.proposals = {}
+    s.forkedCards = undefined
     s.asks = {}
     s.summaries = {}
     s.delivered = {}
@@ -229,6 +230,7 @@ function deleteTurns(s: StoredSession, turnIndices: number[]): void {
     return out
   }
   s.proposals = prune(s.proposals)
+  s.forkedCards = s.forkedCards?.filter((id) => liveUseIds.has(id))
   s.asks = prune(s.asks)
   s.summaries = prune(s.summaries)
   s.delivered = prune(s.delivered)
@@ -857,6 +859,7 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
             messages: s.messages,
             notices: s.notices,
             proposals: s.proposals,
+            forkedCards: s.forkedCards,
             asks: s.asks,
             summaries: s.summaries,
             delivered: s.delivered,

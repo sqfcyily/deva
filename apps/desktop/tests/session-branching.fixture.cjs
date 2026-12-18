@@ -101,6 +101,14 @@ function seedChats(home, chats) {
     { role: 'user', content: tools.map(name => result(name, name === 'read_file' ? join(results, 'kept.txt') : 'ok')) },
     { role: 'assistant', content: '工具处理完成' }
   ]
+  seed('cards', '提案回滚', {
+    messages: ['A', 'B'].flatMap(id => [
+      { role: 'user', content: '提议任务' + id },
+      { role: 'assistant', content: [use(id, 'create_task')] },
+      { role: 'user', content: [result(id, 'ok')] },
+      { role: 'assistant', content: '任务提案已展示' }
+    ])
+  })
   seed('missing-result', '缺少工具结果', {
     messages: [
       { role: 'user', content: '查找' },

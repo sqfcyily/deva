@@ -818,11 +818,12 @@ const api = {
     /** 手动压缩历史（/compact）：无后续模型轮，只回发 compacted + done 事件。 */
     compact: (req: ChatCompactRequest): Promise<{ turnId: string }> =>
       ipcRenderer.invoke('chat:compact', req),
-    /** 立即建档一条空对话（对话优先外壳）：首发前即落盘，重启仍在。 */
+    /** 先固定要复制的完整轮次，再以同一历史锚点创建独立会话。 */
     prepareFork: (req: ChatPrepareForkRequest): Promise<ChatPrepareForkResult> =>
       ipcRenderer.invoke('chat:prepare-fork', req),
     forkSession: (req: ChatForkSessionRequest): Promise<ChatForkSessionResult> =>
       ipcRenderer.invoke('chat:fork-session', req),
+    /** 立即建档一条空对话（对话优先外壳）：首发前即落盘，重启仍在。 */
     createSession: (req: ChatCreateSessionRequest): Promise<{ ok: true }> =>
       ipcRenderer.invoke('chat:create-session', req),
     /** 切换本对话模型并立即落库（不等下一次发送）。 */
