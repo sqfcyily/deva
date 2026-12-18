@@ -863,6 +863,21 @@ const api = {
       turnIndices: number[]
     ): Promise<DisplayMessage[] | null> =>
       ipcRenderer.invoke('chat:delete-turns', sessionId, workspaceRoot, turnIndices),
+    /**
+     * 清空上下文：在记录末尾插一条边界标记（不删消息），模型之后的请求只看到标记之后的内容。
+     * 返回重建后的展示气泡；对话正在进行 / 压缩 / 回滚时不改，回 null。
+     */
+    clearContext: (sessionId: string): Promise<DisplayMessage[] | null> =>
+      ipcRenderer.invoke('chat:clear-context', sessionId),
+    /** 撤销最后一次清空（摘掉那条标记，模型视图退回清理前）。返回重建后的展示气泡；没有可撤的标记时回 null。 */
+    undoClear: (sessionId: string): Promise<DisplayMessage[] | null> =>
+      ipcRenderer.invoke('chat:undo-clear', sessionId),
+    /**
+     * 从某一条清空处分出新会话（继承那次清空之前的全部历史），返回新会话 id；没有清空标记时回 null。
+     * `at` = 清空标记在记录里的绝对下标（cleared 块的 count）；省略 = 最后一条清空。
+     */
+    branchFromClear: (sessionId: string, at?: number): Promise<{ id: string } | null> =>
+      ipcRenderer.invoke('chat:branch-from-clear', sessionId, at),
     /** 待办清单：某会话的当前状态（切到该会话时拉取，此后的变化走 todos 事件）。 */
     todos: (sessionId: string): Promise<TodoState> => ipcRenderer.invoke('chat:todos', sessionId),
     /** 上下文占用：按 modelRef（本对话生效模型）算窗口与压缩线；模型解析不了回 null。 */

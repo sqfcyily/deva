@@ -10,7 +10,8 @@ import {
 } from './chat-store'
 import {
   isAutoNudge,
-  isCompactionSummary
+  isCompactionSummary,
+  isClearedMarker
 } from './compaction'
 
 /**
@@ -23,6 +24,8 @@ function isTurnStart(m: Message): boolean {
   if (m.role !== 'user') return false
   if (isCompactionSummary(m)) return false
   if (isAutoNudge(m)) return false
+  // 清空标记同理：它是注入的分隔线，若被算成一轮起点，轮下标会全部错位（删轮/回滚按轮删）。
+  if (isClearedMarker(m)) return false
   if (typeof m.content === 'string') return true
   return !m.content.some((p) => p.type === 'tool_result')
 }

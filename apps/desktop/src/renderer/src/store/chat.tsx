@@ -206,6 +206,8 @@ export type ChatBlock =
    * 一个节点（「此前 N 步已压缩为摘要」，不计入步数）；否则是两轮之间自成一条的分隔提示（first = 前面没有消息）。
    */
   | { kind: 'compaction'; summary: string; steps?: number; first?: boolean }
+  /** 清空上下文分隔线（不删消息，只画线）。count = 该标记之前的消息条数。 */
+  | { kind: 'cleared'; count: number }
   /**
    * 回合进行中插入、已交给模型的消息：执行步骤里的一个节点，排在它送达时的两步之间（不计入步数）。
    * 送达前的消息不在这里，显示在输入框上方的胶囊里（见 pendingInserts）。attachments = 随它送达的附件。
@@ -390,6 +392,19 @@ interface ChatContextValue {
    */
   deleteTurns: (turnIndices: number[]) => Promise<boolean>
   /**
+   * 清空上下文：在记录末尾插一条边界标记（不删消息），之后模型只看得到标记之后的内容。
+   * 返回是否已清空；会话正流式时不改（主进程另有同样的检查）。
+   */
+  clearContext: () => Promise<boolean>
+  /** 撤销最后一次清空：摘掉最后一条清空标记，模型视图退回清理前。返回是否已撤。 */
+  undoClear: () => Promise<boolean>
+  /**
+   * 从某一条清空处分支出新会话并切过去（继承那次清空之前的全部历史）。
+   * `at` = 清空标记在记录里的绝对下标（cleared 块的 count）；省略 = 最后一条清空。
+   * 返回是否已建。
+   */
+  branchFromClear: (at?: number) => Promise<boolean>
+  /**
    * 检查点回滚当前会话：回到第 turn 轮开始之前（mode 见 RewindMode，force = 勾选覆盖的冲突文件）。
    * 成功后以主进程重建的历史就地替换消息。该会话正流式生成时直接回 busy，不发请求。
    */
@@ -514,6 +529,9 @@ const ACTION_KEYS: Record<ChatActionKey, true> = {
   setArchived: true,
   deleteSessions: true,
   deleteTurns: true,
+  clearContext: true,
+  undoClear: true,
+  branchFromClear: true,
   rewindApply: true,
   rewindUndo: true,
   mountFocus: true,
@@ -607,6 +625,8 @@ function displayToMessages(dms: DisplayMessage[]): ChatMessage[] {
           ...(b.steps !== undefined ? { steps: b.steps } : {}),
           ...(b.first ? { first: true } : {})
         }
+      // 清空上下文分隔线：只画线，旧消息仍在上方照常显示。
+      if (b.kind === 'cleared') return { kind: 'cleared', count: b.count }
       // 历史回填：请求失败红框（原样复原错误文案）。
       if (b.kind === 'error') return { kind: 'error', message: b.message }
       // 历史回填：角色名片按持久化终态复原（pending/accepted/rejected）。
@@ -2224,6 +2244,40 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       return true
     }
 
+    // 清空上下文：与 deleteTurns 同形——主进程插标记并重建展示气泡，此处就地替换。
+    // 流式中不清（主进程另有同样的检查）；返回是否已清空。
+    const clearContext = async (): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const dms = await window.deva.chat.clearContext(id)
+      if (!dms) return false
+      if (sessionIdRef.current !== id) return true
+      patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
+      return true
+    }
+
+    // 撤销最后一次清空：摘掉那条标记，模型视图退回清理前的状态。
+    const undoClear = async (): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const dms = await window.deva.chat.undoClear(id)
+      if (!dms) return false
+      if (sessionIdRef.current !== id) return true
+      patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
+      return true
+    }
+
+    // 从某一条清空处分出新会话（at 省略 = 最后一条）：拿到新 id 后刷新列表并切过去。
+    const branchFromClear = async (at?: number): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const r = await window.deva.chat.branchFromClear(id, at)
+      if (!r) return false
+      await refreshSessions()
+      selectSession(r.id)
+      return true
+    }
+
     // 检查点回滚 / 撤销：与 deleteTurns 同形——主进程改写历史并重建展示气泡，此处就地替换并刷新列表排序。
     // 已切走但仍有活动态缓存的会话也要替换：selectSession 见缓存即直接呈现、不重载，不换就会显示旧历史。
     const applyRewound = async (id: string, dms: DisplayMessage[]): Promise<void> => {
@@ -2387,6 +2441,9 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       setArchived,
       deleteSessions,
       deleteTurns,
+      clearContext,
+      undoClear,
+      branchFromClear,
       rewindApply,
       rewindUndo,
       currentBinding,

@@ -18,6 +18,13 @@ export interface TextPart {
    * 这里留用户实际打的字。只在主进程内部使用，适配器只发 text，不会发给模型。
    */
   display?: string
+  /**
+   * 这一段助手回复的**思考过程原文**（只为统计与「轮次内保留思考」而存）。
+   *
+   * 纪律：只在主进程内部用，适配器默认只发 `text` 不回灌——只有开了「轮次内保留思考」
+   * （config.carryThinking）且在本轮次之内时，才把它放进请求（见 stripThinkingBeforeLap / reasoningCarry）。
+   */
+  thinking?: string
 }
 /**
  * 随消息下发的清单种类。guide：按需加载工具的完整用法（tool_search 等给出，见 tool-search.ts）；
@@ -132,6 +139,13 @@ export interface GenerateRequest {
    * compat（仅 Anthropic，国产兼容端点）→ output_config.effort + 必要时 thinking.type。
    */
   effort?: EffortRequest
+  /**
+   * 「轮次内保留思考」开关（config.carryThinking）：true 时适配器把助手消息 text 块上的
+   * `thinking` 原文放进请求（OpenAI 兼容家族写 `reasoning_content`），让模型在同一轮次里看见自己上一步的思考。
+   * 边界由调用方（agent-loop）负责：轮次之外的助手消息上 `thinking` 已被剥掉（见 model-view.ts 的
+   * stripThinkingBeforeLap），轮次一换上一轮思考就不再发。缺省 / false = 与改造前逐字节一致（只补空串）。
+   */
+  reasoningCarry?: boolean
 }
 
 export type ErrorKind =

@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { ContentPart, ListingKind, ListingRecord, Message, TextPart } from '../providers/types'
-import { isAutoNudge, isCompactionSummary, isTaskNotification } from './compaction'
+import { isAutoNudge, isCompactionSummary, isClearedMarker, isTaskNotification } from './compaction'
 import {
   GLOBAL_SCOPE,
   formatMemoryLine,
@@ -96,7 +96,7 @@ export function attachListing(
   const i = history.length - 1
   const last = history[i]
   if (!last || last.role !== 'user') return
-  if (isCompactionSummary(last) || isAutoNudge(last) || isTaskNotification(last)) return
+  if (isCompactionSummary(last) || isAutoNudge(last) || isTaskNotification(last) || isClearedMarker(last)) return
   const parts = [build(history)].flat().filter((p): p is TextPart => p !== null)
   if (!parts.length) return
   let content: ContentPart[]
