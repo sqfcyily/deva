@@ -300,7 +300,7 @@ function emitTodos(s: StoredSession): void {
 // 桌面与手机端（remote/hub.ts）共用；决议后广播 card_resolved，另一端据此把名片收成终态。
 function resolveProposal(sessionId: string, toolUseId: string, status: 'accepted' | 'rejected'): boolean {
   const s = getSession(sessionId)
-  if (!s) return false
+  if (!s || s.forkedCards?.includes(toolUseId)) return false
   s.proposals = { ...s.proposals, [toolUseId]: status }
   saveProject(sessionId)
   emit('', sessionId, { type: 'card_resolved', card: 'agent', toolUseId, status })
@@ -321,6 +321,7 @@ function resolveAutotask(
   const s = getSession(sessionId)
   if (!s) return { ok: false, error: 'no-session' }
 
+  if (s.forkedCards?.includes(toolUseId)) return { ok: false, error: 'invalid-input' }
   // 幂等：已创建过则回既有 taskId，绝不重复建任务。
   const prior = s.autotasks?.[toolUseId]
   if (prior?.status === 'created' && prior.taskId)

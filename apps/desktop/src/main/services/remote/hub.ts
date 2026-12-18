@@ -645,7 +645,9 @@ function isCard(v: PromptView): v is Extract<PromptView, { kind: 'autotask' | 'a
 
 /** 从会话历史里取某次工具调用的原始参数（名片草稿）。 */
 function toolInput(sessionId: string, toolUseId: string): Record<string, unknown> | null {
-  for (const m of getSession(sessionId)?.messages ?? []) {
+  const session = getSession(sessionId)
+  if (session?.forkedCards?.includes(toolUseId)) return null
+  for (const m of session?.messages ?? []) {
     if (typeof m.content === 'string') continue
     for (const p of m.content)
       if (p.type === 'tool_use' && p.id === toolUseId)

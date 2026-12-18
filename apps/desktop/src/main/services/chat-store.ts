@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync
 } from 'fs'
@@ -110,12 +111,16 @@ export interface StoredSession {
    * 删除主对话时一并删除。
    */
   parentId?: string
+  /** 仅作分叉导航，不参与成员归属或级联生命周期。 */
+  branchParentId?: string
   /**
    * 角色名片（propose_agent 提议）的终态边车，按 toolUseId 记录 accepted/rejected。
    * 名片本体随 Message[] 天然存活，但其接受/拒绝终态无处落——此边车确保重开不退回 pending、
    * 不重复建角色。pending 不入表（缺省即 pending）。见 chat.ts:chat:resolve-proposal。
    */
   proposals?: Record<string, 'accepted' | 'rejected'>
+  /** 从来源会话带来的角色 / 定时任务提案只供回看，不能再次执行。 */
+  forkedCards?: string[]
   /**
    * 回合终态提示（错误红框 / 截断 / 空回合）的持久化边车。
    * 这些是**纯展示产物**：请求失败、被截断、通篇无回复等，本身不属于模型上下文，故**绝不**写进
@@ -241,6 +246,8 @@ export interface ChatSessionMeta {
   members?: MemberRef[]
   /** 成员会话所属的主对话 id。见 StoredSession.parentId。 */
   parentId?: string
+  /** 仅作分叉导航，不参与成员归属或级联生命周期。 */
+  branchParentId?: string
 }
 
 /**
@@ -282,6 +289,11 @@ function indexPath(): string {
 
 // id -> 该对话全量（内存缓存，惰性载入；messages 数组引用被 Agent 循环原地改写）。
 const sessionCache = new Map<string, StoredSession>()
+// 压缩前缀损坏时仍允许原有的降级阅读，但不能静默复制成一份“完整”历史。
+const incompleteHistory = new WeakSet<StoredSession>()
+export function hasIncompleteHistory(s: StoredSession): boolean {
+  return incompleteHistory.has(s)
+}
 // id -> 元信息（左侧列表的真源，内存态）。ensureSession 即时写入、save 落盘；null = 尚未载入。
 let indexCache: Map<string, ChatSessionMeta> | null = null
 
@@ -297,7 +309,8 @@ function metaOf(s: StoredSession): ChatSessionMeta {
     effort: s.effort,
     archived: s.archived,
     ...(s.members?.length ? { members: s.members } : {}),
-    ...(s.parentId ? { parentId: s.parentId } : {})
+    ...(s.parentId ? { parentId: s.parentId } : {}),
+    ...(s.branchParentId ? { branchParentId: s.branchParentId } : {})
   }
 }
 
@@ -335,10 +348,14 @@ function ensureIndex(): Map<string, ChatSessionMeta> {
   return map
 }
 
+function writeIndex(entries: Iterable<ChatSessionMeta>): void {
+  writeFileAtomic(indexPath(), JSON.stringify([...entries], null, 2))
+}
+
 function persistIndex(): void {
   if (!indexCache) return
   try {
-    writeFileAtomic(indexPath(), JSON.stringify([...indexCache.values()], null, 2))
+    writeIndex(indexCache.values())
   } catch {
     /* 索引落盘失败静默：单条对话文件已是真源，下次成功保存即自愈 */
   }
@@ -440,6 +457,7 @@ function loadSessionFile(id: string): StoredSession | undefined {
             console.warn(`[chat-store] 对话 ${id} 的较早记录读取失败（${s.compacted.file}），只载入其后的部分`)
             if (s.notices) s.notices = s.notices.filter((nt) => nt.after >= n).map((nt) => ({ ...nt, after: nt.after - n }))
             delete s.compacted
+            incompleteHistory.add(s)
             tidy = false
           }
         }
@@ -466,10 +484,7 @@ export function save(id: string): void {
   if (!s) return
   let stale: string | null
   try {
-    stale = syncCompacted(s)
-    const live = s.compacted ? s.messages.slice(s.compacted.count) : s.messages
-    // 图片 / PDF 的 base64 外置为 blob 引用（见 media-store.ts），对话文件只留哈希。
-    writeFileAtomic(fileForId(id), JSON.stringify({ ...s, messages: live }, mediaReplacer, 2))
+    stale = writeSession(s)
   } catch {
     /* 单条对话落盘失败静默，不影响内存态 */
     return
@@ -477,6 +492,34 @@ export function save(id: string): void {
   if (stale) removeCompactedFiles(id, s.compacted?.file)
   ensureIndex().set(id, metaOf(s))
   persistIndex()
+}
+
+function writeSession(s: StoredSession, path = fileForId(s.id)): string | null {
+  const stale = syncCompacted(s)
+  const live = s.compacted ? s.messages.slice(s.compacted.count) : s.messages
+  // 图片 / PDF 的 base64 外置为 blob 引用（见 media-store.ts），对话文件只留哈希。
+  writeFileAtomic(path, JSON.stringify({ ...s, messages: live }, mediaReplacer, 2))
+  return stale
+}
+
+/** 新分支两次写入都成功才发布到缓存。与普通保存不同，失败要向调用方报告。 */
+export function saveForkSession(s: StoredSession): void {
+  const index = ensureIndex()
+  if (sessionCache.has(s.id) || index.has(s.id) || existsSync(fileForId(s.id))) throw new Error('会话已存在')
+  const meta = metaOf(s)
+  // 索引失败时不留下能被扫描重建为会话的 .json 文件。
+  const path = fileForId(s.id)
+  const pending = path + '.pending'
+  writeSession(s, pending)
+  writeIndex([...index.values(), meta])
+  try {
+    renameSync(pending, path)
+  } catch (error) {
+    persistIndex()
+    throw error
+  }
+  sessionCache.set(s.id, s)
+  index.set(s.id, meta)
 }
 
 /** 全部会话清单（无分桶——对话优先外壳一次列全部，按 updatedAt 倒序）。 */
