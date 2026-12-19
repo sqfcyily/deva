@@ -141,6 +141,35 @@ export type {
 const TITLE_MAX = 100
 
 /**
+ * 清空一段对话的全部轮次：messages 与所有按轮 / 按 toolUseId 记的边车一并清空，回到刚建档的空对话。
+ * 按轮删除删到一轮不剩时走这里，「全部清除」也走这里（见 chat:clear-context）——两者清的就是同一批东西。
+ */
+function clearAllTurns(s: StoredSession): void {
+  s.messages = []
+  s.notices = []
+  s.proposals = {}
+  s.asks = {}
+  s.summaries = {}
+  s.delivered = {}
+  s.plans = {}
+  s.autotasks = {}
+  s.todos = []
+  s.todoCancelled = []
+  s.todoCancelNote = undefined
+  // 检查点记录同样按 toolUseId 归属，随轮一并清空（lastKnown / baselines 描述的是磁盘现状，保留）。
+  s.checkpoints = {}
+  s.background = {}
+  s.durations = {}
+  cancelBackground(s.id)
+  pruneSubagents(s.id, new Set())
+  // 上一轮的用量读数描述的是清空前的那份历史：留着上下文卡片还会显示旧占用。
+  s.lastInputTokens = undefined
+  s.lastCacheRead = undefined
+  s.lastCacheWrite = undefined
+  s.updatedAt = Date.now()
+}
+
+/**
  * 按「轮」删除对话（同步删除模型上下文）。turnIndices 为 0 基轮下标集合（越界者忽略）。
  * 就地重写 s.messages，并同步：① 重锚/丢弃 notices 边车；② 清理按 toolUseId 记录的边车
  * （proposals/asks/summaries）——只保留仍存活的 tool_use。压缩摘要保留（全部轮都删时才一并清空）。
@@ -164,24 +193,7 @@ function deleteTurns(s: StoredSession, turnIndices: number[]): void {
   // 删空全部轮：连同前言（压缩摘要等预备区，不属任何轮）一并清空——否则残留孤立前言。
   // 仅「全部轮均被删」才清前言；否则前言随其后仍存活的首轮保留。
   if (del.size === ranges.length) {
-    s.messages = []
-    s.notices = []
-    s.proposals = {}
-    s.asks = {}
-    s.summaries = {}
-    s.delivered = {}
-    s.plans = {}
-    s.autotasks = {}
-    s.todos = []
-    s.todoCancelled = []
-    s.todoCancelNote = undefined
-    // 检查点记录同样按 toolUseId 归属，随轮一并清空（lastKnown / baselines 描述的是磁盘现状，保留）。
-    s.checkpoints = {}
-    s.background = {}
-    s.durations = {}
-    cancelBackground(s.id)
-    pruneSubagents(s.id, new Set())
-    s.updatedAt = Date.now()
+    clearAllTurns(s)
     return
   }
 
@@ -765,6 +777,28 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
       saveProject(sessionId)
       collectBlobs(s)
       emitTodos(s)
+      return displayOf(s)
+    }
+  )
+
+  // 全部清除：清空这一段对话的全部上下文，对话本身留着（相当于把这段对话倒空继续用，替代为每件事新建
+  // 一个临时对话）。模型上下文、待办、边车、检查点一并清空；标题回到自动标题（由下一条用户消息重新派生）。
+  // 历史正被改写（进行中 / 压缩 / 回滚）时不清，回 null，渲染层提示稍后再说——与按轮删除同一道闸。
+  ipcMain.handle(
+    'chat:clear-context',
+    (_e, sessionId: string, _workspaceRoot: string | null): DisplayMessage[] | null => {
+      const s = getSession(sessionId)
+      if (!s) return []
+      if (historyLocked(sessionId)) return null
+      clearAllTurns(s)
+      // 标题随之清空：它是由首条消息派生的，消息没了标题留着就成了空对话顶着旧名。
+      s.title = ''
+      // 撤销上次回滚会把刚清掉的轮复活，快照就此失效；被清轮的 blob 随之可回收。
+      pendingUndo.delete(sessionId)
+      saveProject(sessionId)
+      collectBlobs(s)
+      emitTodos(s)
+      publishSessionsChanged()
       return displayOf(s)
     }
   )

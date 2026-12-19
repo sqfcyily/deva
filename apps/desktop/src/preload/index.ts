@@ -863,6 +863,12 @@ const api = {
       turnIndices: number[]
     ): Promise<DisplayMessage[] | null> =>
       ipcRenderer.invoke('chat:delete-turns', sessionId, workspaceRoot, turnIndices),
+    /**
+     * 全部清除：清空这段对话的全部上下文（消息、待办、边车、检查点），对话本身保留、标题回到自动标题。
+     * 返回清空后重建的展示气泡（此时为空数组）；对话正忙（进行中 / 压缩 / 回滚）时不执行，回 null。
+     */
+    clearContext: (sessionId: string, workspaceRoot: string | null): Promise<DisplayMessage[] | null> =>
+      ipcRenderer.invoke('chat:clear-context', sessionId, workspaceRoot),
     /** 待办清单：某会话的当前状态（切到该会话时拉取，此后的变化走 todos 事件）。 */
     todos: (sessionId: string): Promise<TodoState> => ipcRenderer.invoke('chat:todos', sessionId),
     /** 上下文占用：按 modelRef（本对话生效模型）算窗口与压缩线；模型解析不了回 null。 */

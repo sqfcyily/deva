@@ -2,7 +2,7 @@
  * 对话流：分段渲染、滚动跟随、轮次目录。
  */
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Check, Copy, ListChecks, RotateCcw, TextQuote } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Copy, Eraser, ListChecks, RotateCcw, TextQuote } from 'lucide-react'
 import type { Persona } from '../mock/extensions'
 import type { MemberMeta, TaskRecord } from '../../../preload'
 import { SubagentProgressNotice } from '../features/chat/BackgroundTasks'
@@ -127,6 +127,7 @@ export function Conversation({
   onOpenProposal,
   onOpenAutotask,
   onDeleteTurns,
+  onClearContext,
   archived,
   onUnarchive,
   attention,
@@ -170,6 +171,8 @@ export function Conversation({
   onOpenAutotask: (taskId: string) => void
   /** 按「轮」删除选中轮次（含破坏性确认）；返回是否已删（true=退出选择态并清空选择）。 */
   onDeleteTurns: (turnIndices: number[]) => Promise<boolean>
+  /** 全部清除：清空这段对话的全部上下文（含破坏性确认）。 */
+  onClearContext: () => void
   /** 当前对话已归档：标题栏显示「已归档」与「移回对话列表」。 */
   archived: boolean
   onUnarchive: () => void
@@ -948,6 +951,13 @@ export function Conversation({
                     label: t('cf.selectToDelete'),
                     icon: <ListChecks size={14} />,
                     onClick: () => setSelecting(true)
+                  },
+                  // 全部清除：不必先进入选择态逐轮勾选。放在同一处右键菜单里，与「选择删除」相邻。
+                  {
+                    label: t('cf.clearContext'),
+                    icon: <Eraser size={14} />,
+                    danger: true,
+                    onClick: onClearContext
                   }
                 ]
               : [])

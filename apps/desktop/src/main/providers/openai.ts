@@ -140,20 +140,26 @@ function mapMessages(system: string | undefined, messages: Message[], gemini: bo
 
 /**
  * 思考参数 → OpenAI Chat 请求字段（格式见 shared/effort.ts 的 ThinkFormat）。未选等级时返回空对象，
- * 请求体与改造前逐字节一致。国产家族先发各自的开思考开关，能调档的再附标准 reasoning_effort。
+ * 请求体与改造前逐字节一致。国产家族先发各自的开思考开关，能调档的再附标准 reasoning_effort；
+ * 按预算调档的型号（通义 3.7 及更早）改附 thinking_budget——它与 reasoning_effort 同传即 400，
+ * 故二者互斥（能力表已保证同一档只出其中一个）。
  */
 function thinkingFields(e: EffortRequest | undefined): Record<string, unknown> {
   if (!e) return {}
-  const effort = e.effort ? { reasoning_effort: e.effort } : {}
+  const level = e.budget
+    ? { thinking_budget: e.budget }
+    : e.effort
+      ? { reasoning_effort: e.effort }
+      : {}
   switch (e.format) {
     case 'deepseek':
-      return { thinking: { type: 'enabled' }, ...effort }
+      return { thinking: { type: 'enabled' }, ...level }
     case 'zai':
-      return { thinking: { type: 'enabled', clear_thinking: false }, ...effort }
+      return { thinking: { type: 'enabled', clear_thinking: false }, ...level }
     case 'qwen':
-      return { enable_thinking: true, ...effort }
+      return { enable_thinking: true, ...level }
     default:
-      return effort
+      return level
   }
 }
 

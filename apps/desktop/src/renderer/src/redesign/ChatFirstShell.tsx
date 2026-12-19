@@ -87,6 +87,7 @@ export function ChatFirstShell(): React.JSX.Element {
     setArchived,
     deleteSessions,
     deleteTurns,
+    clearContext,
     mountFocus,
     respondAsk,
     respondPlan,
@@ -507,6 +508,26 @@ export function ChatFirstShell(): React.JSX.Element {
       if (ok) deleteSession(id)
     })()
   }
+  // 全部清除：先弹居中确认框（不可撤销），确认后走 store.clearContext——清空消息与上下文，对话本身留着。
+  // 与删除分开摆：这是「倒空继续用」，不是「不要这个对话了」。
+  const clearThreadContext = (id: string, title: string): void => {
+    const name = clipName(title || t('chat.untitled'))
+    void (async () => {
+      const ok = await dialog.confirm({
+        title: locale === 'en' ? `Clear all context in “${name}”?` : `清空 ${name} 的全部上下文？`,
+        message: t('cf.clearContextConfirm'),
+        variant: 'danger',
+        confirmText: t('cf.clearContext')
+      })
+      if (!ok) return
+      const done = await clearContext(id)
+      if (done) toast.show({ message: t('cf.clearContextDone') })
+      else toast.show({ variant: 'warning', message: t('cf.clearContextFailed') })
+    })()
+  }
+  // 聊天区右键的「全部清除」：清的就是当前对话，标题取它此刻的名字。
+  const clearCurrentContext = (): void =>
+    clearThreadContext(currentSessionId, railSessions.find((s) => s.id === currentSessionId)?.title ?? '')
   // 重命名对话：居中输入框，预填当前标题并全选。没改不让提交；清空也可提交（= 恢复自动标题）。
   const renameThread = (id: string, title: string): void => {
     void (async () => {
@@ -672,6 +693,7 @@ export function ChatFirstShell(): React.JSX.Element {
               onArchiveThread={archiveThread}
               onUnarchiveThread={(id) => setArchived(id, false)}
               onDeleteThread={deleteThread}
+              onClearThreadContext={clearThreadContext}
               onDeletePersona={deletePersona}
               onReorderPersonas={reorderPersonas}
               boundTasks={boundTasks}
@@ -714,6 +736,7 @@ export function ChatFirstShell(): React.JSX.Element {
                 onOpenProposal={openProposal}
                 onOpenAutotask={openAutotask}
                 onDeleteTurns={deleteTurnsWithConfirm}
+                onClearContext={clearCurrentContext}
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}
                 onUnarchive={() => setArchived(currentSessionId, false)}
                 attention={sessionStates[currentSessionId]?.attention ?? false}

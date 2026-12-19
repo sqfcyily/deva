@@ -390,6 +390,13 @@ interface ChatContextValue {
    */
   deleteTurns: (turnIndices: number[]) => Promise<boolean>
   /**
+   * 全部清除某会话的上下文（消息、待办、边车、检查点），对话本身保留、标题回到自动标题——
+   * 相当于把这段对话倒空继续用。成功后以主进程重建的历史（空）就地替换消息。
+   * 该会话正在进行 / 压缩 / 回滚时不执行，返回 false（避免改写正被 Agent 循环原地改写的 messages）。
+   * sessionId 缺省为当前会话。
+   */
+  clearContext: (sessionId?: string) => Promise<boolean>
+  /**
    * 检查点回滚当前会话：回到第 turn 轮开始之前（mode 见 RewindMode，force = 勾选覆盖的冲突文件）。
    * 成功后以主进程重建的历史就地替换消息。该会话正流式生成时直接回 busy，不发请求。
    */
@@ -514,6 +521,7 @@ const ACTION_KEYS: Record<ChatActionKey, true> = {
   setArchived: true,
   deleteSessions: true,
   deleteTurns: true,
+  clearContext: true,
   rewindApply: true,
   rewindUndo: true,
   mountFocus: true,
@@ -2224,6 +2232,28 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       return true
     }
 
+    // 全部清除：把某会话倒空（消息 + 上下文边车），对话本身留着。主进程重建的（空）历史就地替换。
+    // 流式中不清（该会话正被 Agent 循环原地改写 messages）；主进程另有同样的检查，被拒时回 null。
+    const clearContext = async (sessionId?: string): Promise<boolean> => {
+      const id = sessionId ?? sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const path = projectPathRef.current
+      const dms = await window.deva.chat.clearContext(id, path)
+      if (!dms) return false
+      // 换到别的会话清了：它下次打开自然读到空历史，不必在此替换。
+      if (sessionIdRef.current !== id) {
+        void refreshSessions()
+        return true
+      }
+      // 只替换已建活动态的会话：没打开过的会话下次打开自会载入空历史，不要为它凭空建一份缓存。
+      if (runtimesRef.current.has(id)) patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
+      // 标题回到自动标题、updatedAt 变了 → 刷新左侧列表（名字与排序以主进程为准）。
+      const list = await window.deva.chat.listSessions(path)
+      if (projectPathRef.current !== path) return true
+      setSessions(list)
+      return true
+    }
+
     // 检查点回滚 / 撤销：与 deleteTurns 同形——主进程改写历史并重建展示气泡，此处就地替换并刷新列表排序。
     // 已切走但仍有活动态缓存的会话也要替换：selectSession 见缓存即直接呈现、不重载，不换就会显示旧历史。
     const applyRewound = async (id: string, dms: DisplayMessage[]): Promise<void> => {
@@ -2387,6 +2417,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       setArchived,
       deleteSessions,
       deleteTurns,
+      clearContext,
       rewindApply,
       rewindUndo,
       currentBinding,

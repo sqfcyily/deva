@@ -10,8 +10,9 @@
  *  - standard：Anthropic adaptive thinking + output_config.effort（Claude 原生）/ OpenAI reasoning_effort /
  *    Responses reasoning.effort；
  *  - deepseek / zai / qwen：国产家族在 OpenAI Chat 协议上开思考要各自的私有开关（thinking.type /
- *    enable_thinking），能调档的再附 reasoning_effort。格式先按服务地址判定（同一模型放在百炼上就得用通义的
- *    开关），认不出再按模型家族；
+ *    enable_thinking），能调档的再附 reasoning_effort；通义部分型号只认 thinking_budget（思维链 token 上限），
+ *    按预算调档、不发 reasoning_effort（两者同传即报错）。格式先按服务地址判定（同一模型放在百炼上就得用
+ *    通义的开关），认不出再按模型家族；
  *  - compat：国产模型走 Anthropic 兼容端点——各家都认 output_config.effort、大多默认开着思考，却未必认 Claude
  *    专属的 adaptive，故只发 effort；只能开不能调的发 thinking.type=enabled，默认不思考的另附 thinking.type=adaptive。
  *  Responses 协议不分家族，一律按 standard 发 reasoning.effort：国产厂商少有该端点，走它的多是中转站，
@@ -33,8 +34,12 @@ export function isEffortLevel(v: unknown): v is EffortLevel {
   return v === 'default' || (THINK_LEVELS as readonly unknown[]).includes(v)
 }
 
-/** 档位 → 发给服务商的值；表里没有的档 = 该模型不支持（选择器不显示）。 */
-type LevelMap = Partial<Record<ThinkLevel, string>>
+/**
+ * 档位 → 发给服务商的值；表里没有的档 = 该模型不支持（选择器不显示）。
+ * 数字 = 发思考预算（thinking_budget / thinking.budget_tokens，单位 token）而非档位字符串——
+ * 通义 3.7 及更早的混合思考型号只认预算、不认 reasoning_effort（见 RULES 的通义段）。
+ */
+type LevelMap = Partial<Record<ThinkLevel, string | number>>
 
 const LMH: LevelMap = { low: 'low', medium: 'medium', high: 'high' }
 const LMHX: LevelMap = { ...LMH, xhigh: 'xhigh' }
@@ -42,6 +47,13 @@ const LMH_MAX: LevelMap = { ...LMH, max: 'max' }
 const FULL: LevelMap = { ...LMHX, max: 'max' }
 const H_MAX: LevelMap = { high: 'high', max: 'max' }
 const L_H_MAX: LevelMap = { low: 'low', high: 'high', max: 'max' }
+const L_M_X: LevelMap = { low: 'low', medium: 'medium', xhigh: 'xhigh' }
+/**
+ * 通义按思考预算（thinking_budget）调档的档位值：3.7 / 3.6-plus / 3.5 / 3 开源等型号不认 reasoning_effort，
+ * 只能限制思维链长度。低 / 中两档取官方 3.8 的等价预算（4096 / 16384），高档 65536 落在各型号的最大思维链
+ * 之内（3.5-plus 与 3.6-plus 为 81920，3.7 系 131072~262144），不会超上限被拒。
+ */
+const QWEN_BUDGET: LevelMap = { low: 4096, medium: 16384, high: 65536 }
 
 interface Rule {
   match: RegExp
@@ -103,9 +115,17 @@ const RULES: Rule[] = [
   { match: /glm-5/, levels: H_MAX, format: 'zai' },
   { match: /glm-4\.[5-9]/, toggle: true, format: 'zai' },
   { match: /glm/, levels: null },
-  // ── 通义：enable_thinking 开思考；3.8 起可附 reasoning_effort 调档。qwq 恒在思考。
-  { match: /qwen3\.([8-9]|\d{2,})/, levels: { low: 'low', medium: 'medium', xhigh: 'xhigh' }, format: 'qwen' },
-  { match: /qwq/, levels: null },
+  // ── 通义：enable_thinking 开思考。调档分两套参数，同一请求只能发其中一套（同传即 400）：
+  //   · 4 系与 3.8 系（含 3.6-flash）认 reasoning_effort，各有自己的三档，其余取值会被服务端映射；
+  //   · 3.7 及更早的混合思考型号只认 thinking_budget（思维链 token 上限），故按预算调档。
+  // 官方参数页：help.aliyun.com/zh/model-studio/qwen-api-via-openai-chat-completions
+  { match: /qwen4/, levels: { low: 'low', high: 'high', xhigh: 'xhigh' }, format: 'qwen' },
+  { match: /qwen3\.([8-9]|\d{2,})/, levels: L_M_X, format: 'qwen' },
+  { match: /qwen3\.6-flash/, levels: L_M_X, format: 'qwen' },
+  // qwq / qvq 恒在思考，无从调；qwen-max / turbo 等非思考型号在最后的兜底里按「开启」处理。
+  { match: /q(wq|vq)/, levels: null },
+  { match: /qwen3/, levels: QWEN_BUDGET, format: 'qwen' },
+  { match: /qwen-(plus|flash)/, levels: QWEN_BUDGET, format: 'qwen' },
   { match: /qwen/, toggle: true, format: 'qwen' },
   // ── Moonshot：kimi-k3 走标准 reasoning_effort（Anthropic 端点不认 thinking 参数）；k2 系用 thinking.type 开思考、不能调档。
   { match: /kimi-k3/, levels: L_H_MAX, reasoningField: true, compat: 'effort' },
@@ -155,13 +175,24 @@ interface Resolved {
   thinking?: 'enabled' | 'adaptive'
 }
 
+/** 该表按思考预算调档（值是 token 数）：只有 OpenAI Chat 协议有对应字段（thinking_budget）。 */
+function isBudgetMap(map: LevelMap): boolean {
+  return Object.values(map).some((v) => typeof v === 'number')
+}
+
 /** 规则 + 协议 + 服务地址 → 实际能力；null = 不支持思考等级。 */
 function resolve(adapter: EffortAdapter, modelId: string, baseURL?: string): Resolved | null {
   const rule = findRule(adapter, modelId)
-  const map = rule.toggle ? TOGGLE_MAP : rule.levels
+  let map = rule.toggle ? TOGGLE_MAP : rule.levels
   if (!map) return null
   const family = rule.format ?? 'standard'
-  const toggle = Boolean(rule.toggle)
+  let toggle = Boolean(rule.toggle)
+  // 按预算调档的型号走别的协议时无从表达预算（Anthropic 兼容端点与 Responses 都未核实过该字段），
+  // 退回「默认 / 开启」，只开思考、不调档。
+  if (adapter !== 'openai' && isBudgetMap(map)) {
+    map = adapter === 'responses' ? TOGGLE_MAP_RESPONSES : TOGGLE_MAP
+    toggle = true
+  }
   if (adapter === 'anthropic') {
     // 国产模型的 Anthropic 兼容端点用 compat；Claude 及表外模型用 Claude 原生写法。
     const compat = rule.compat ?? (family === 'standard' ? undefined : 'effort')
@@ -211,6 +242,11 @@ export interface EffortRequest {
   format: ThinkFormat
   /** 档位值（reasoning_effort / output_config.effort）；缺省 = 只开思考、不调档。standard 格式必有。 */
   effort?: string
+  /**
+   * 思考预算（token）：按预算调档的型号发它而不发 effort——通义的 thinking_budget 与 reasoning_effort
+   * 同一请求只能有一个，同传即报错。
+   */
+  budget?: number
   /** 回放的助手消息补 reasoning_content 字段（见 Rule.reasoningField）。 */
   reasoningField?: boolean
   /** compat 格式另发的 thinking.type：只能开不能调的发 'enabled'，默认不思考的发 'adaptive'；缺省 = 不发 thinking。 */
@@ -230,7 +266,7 @@ export function effortRequest(
   if (!r || value === undefined) return undefined
   return {
     format: r.format,
-    ...(value ? { effort: value } : {}),
+    ...(typeof value === 'number' ? { budget: value } : value ? { effort: value } : {}),
     ...(r.reasoningField ? { reasoningField: true } : {}),
     ...(r.thinking ? { thinking: r.thinking } : {})
   }
