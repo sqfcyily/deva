@@ -1,0 +1,301 @@
+/* 时间账面板（TimingPanel.tsx）——2026-12-10 新增，2026-12-15 照 DSH 的 statsTiming 重做。
+ *
+ * 配色沿用上下文面板同一套 Deva token，语义区分五段：
+ * 模型等待（蓝 --info）/ 模型生成（紫）/ 工具执行（绿 --success）/
+ * 其他开销（灰 --fg-muted）/ 等你回话（琥珀 --warning，唯一暖色：它是用户自己的时间）。
+ * 段色必须与 TimingPanel.tsx 里的 COLOR 常量一致（一处改要两处同改）。
+ */
+
+.cv-tm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* 旧的分隔线只在没套卡片外壳时生效（套了 .cv-card 后由卡片边框承担分层）。 */
+.cv-tm:not(.cv-card) {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
+
+.cv-tm-head:not(.cv-card-title) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.cv-tm-title {
+  font-weight: 600;
+  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cv-tm-sub {
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 环图 + 六行列表（DSH 的 .lc-donut-row / .lc-sl）。环发在左侧、列表吃剩余宽度，
+   窄了（<330px）时列表换行到下面。 */
+.cv-tm-ring {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.cv-tm-ring > .cv-donut {
+  flex: none;
+}
+/* 这一张卡的列表要「一行一行竖排」（DSH 的 lc-sl），不是上下文卡那种两列网格，
+   所以覆盖 .cv-sl 的 auto-fill 网格（:where 降低特异度，避免与 contextview.css 打架按导入顺序决定）。 */
+.cv-tm-ring :where(.cv-sl) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.cv-tm-ring :where(.cv-sl-row) {
+  padding: 1px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+}
+.cv-tm-ring :where(.cv-sl-row-on) {
+  background: var(--bg-hover);
+}
+
+/* 时间带（DSH 的 .lc-tstrip）：一条细带 + 下方刻度。 */
+.cv-tm-strip {
+  margin-top: 4px;
+}
+.cv-tm-strip-bar {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--fg-subtle) 16%, transparent);
+  cursor: default;
+}
+/* 每一段：绝对定位按百分比铺。段多时（几百段）这里没有 transition，否则每次 hover 都会卡。 */
+.cv-tm-band {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  min-width: 1px;
+}
+.cv-tm-band.is-dim {
+  opacity: 0.32;
+}
+.cv-tm-band.is-on {
+  filter: brightness(1.15);
+}
+.cv-tm-strip-axis {
+  position: relative;
+  height: 13px;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 13px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cv-tm-tick {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.cv-tm-tick::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 1px;
+  height: 3px;
+  background: var(--border);
+}
+.cv-tm-tick.is-first {
+  transform: none;
+}
+.cv-tm-tick.is-first::before {
+  left: 0;
+}
+.cv-tm-tick.is-last {
+  transform: translateX(-100%);
+}
+.cv-tm-tick.is-last::before {
+  left: auto;
+  right: 0;
+}
+
+/* 三个子块的标签页（逐任务 / 逐步 / 等待明细）—— 2026-12-15：原来三者顺着摞，卡片太长。 */
+.cv-tm-tabs {
+  display: flex;
+  gap: 2px;
+  margin-top: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.cv-tm-tab {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  white-space: nowrap;
+}
+.cv-tm-tab:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.cv-tm-tab.is-on {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+.cv-tm-tab em {
+  font-style: normal;
+  margin-left: 4px;
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* 标签页里那张表的小标题行（原来复用了 .cv-tm-head--table，改名以免与卡片标题行撞样式）。 */
+.cv-tm-legendhead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--border);
+}
+
+/* 逐任务 / 逐步表格：用 grid 而不是 table，避免在弹性面板里宽度被撑开 */
+.cv-tm-table {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.cv-tm-row {
+  display: grid;
+  grid-template-columns: 46px 1fr 1fr 34px 40px 44px;
+  gap: 4px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cv-tm-row--steps {
+  grid-template-columns: 46px 1fr 1fr 1fr 46px 40px;
+}
+.cv-tm-row--head {
+  color: var(--fg-subtle);
+  font-size: 10.5px;
+  background: transparent;
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated, var(--bg));
+}
+.cv-tm-row:not(.cv-tm-row--head):nth-child(even) {
+  background: var(--bg-hover);
+}
+.cv-tm-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-tm-wait {
+  color: var(--cv-aux-amber);
+}
+.cv-tm-more {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  padding: 3px 4px;
+}
+/* 「显示全部 / 收起」按钮的样式定义在 activity.css 的 .cv-tm-morebtn（唯一定义点，
+   四张卡共用）。这里不重复声明 —— 同一类名两处声明只会按导入顺序取胜负，改一处漏一处。 */
+
+.cv-tm-waits {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.cv-tm-waits li {
+  display: grid;
+  grid-template-columns: 46px 1fr auto;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+/* 「等你回话」用琥珀（与环图那段同色）：它是用户自己的时间，不是软件开销。 */
+.cv-tm-wait {
+  color: var(--cv-aux-amber);
+  font-weight: 600;
+}
+.cv-tm-name {
+  color: var(--fg-muted);
+}
+.cv-tm-num {
+  margin-left: auto;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-tm-note {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  line-height: 1.45;
+}
+
+.cv-tm-empty {
+  font-size: 11px;
+  color: var(--fg-subtle);
+  line-height: 1.5;
+  padding: 4px 0;
+}
+
+/* ── 逐任务排序切换（2026-12-20 加）────────────────────────────────── */
+.cv-tm-sort {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 5px;
+  background: var(--bg-inset);
+}
+.cv-tm-sortbtn {
+  border: none;
+  background: transparent;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.cv-tm-sortbtn:hover {
+  color: var(--fg);
+}
+.cv-tm-sortbtn.is-on {
+  background: var(--bg-elevated, var(--bg));
+  color: var(--fg);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border);
+}
+/* 进行中的那一行：强调色 + 加粗（它永远置顶） */
+.cv-tm-row--run {
+  color: var(--accent);
+  font-weight: 600;
+}

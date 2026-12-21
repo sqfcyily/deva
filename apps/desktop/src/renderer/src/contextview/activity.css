@@ -1,0 +1,1061 @@
+/* 会话活动四块（SessionStats / ContextEvents / FileActivityCard / CommandCard）——2026-12-15 新增。
+ *
+ * 全是纯 CSS（无 Tailwind），变量沿用 contextview 现有的一套（--fg / --fg-muted / --fg-subtle / --border /
+ * --bg-hover / --bg-elevated / --accent / --warning / --danger）。
+ * 类名前缀：cv-stat- / cv-evt- / cv-file- / cv-cmd-，与现有 cv-stacked / cv-sl / cv-br / cv-tl / cv-tm 不冲突。
+ */
+
+/* ── 头部统计（SessionStats，「上下文统计」卡）────────────────────────
+ * 照 DSH 的 .lc-stats / .lc-core / .lc-ledger（stats.css）。 */
+.cv-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+/* 第一行：4 个数字格 + 「上下文事件」格（DSH 的 .lc-core 六列网格 —— 我们 5 格）。 */
+.cv-stat-core {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr);
+  gap: 8px;
+}
+.cv-stat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 54px;
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--bg-hover);
+  cursor: default;
+}
+.cv-stat-cell b {
+  font-size: 18px;
+  line-height: 1.15;
+  font-weight: 700;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cv-stat-cell i {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.cv-stat-cell--turns b { color: color-mix(in srgb, var(--success) 60%, var(--fg)); }
+.cv-stat-cell--steps b { color: color-mix(in srgb, var(--info) 60%, var(--fg)); }
+.cv-stat-cell--skills b { color: color-mix(in srgb, var(--cv-aux-violet) 60%, var(--fg)); }
+.cv-stat-cell--answers b { color: color-mix(in srgb, var(--success) 60%, var(--fg)); }
+.cv-stat-events {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+.cv-kind {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--fg-muted);
+}
+.cv-kind em { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cv-kind--inject { color: var(--success); }
+.cv-kind--compaction { color: var(--danger); }
+.cv-kind--clear { color: var(--cv-aux-violet); }
+
+/* 第二行：两列 ledger（DSH 的 .lc-ledger 两列网格）。 */
+.cv-stat-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 28px;
+  align-items: start;
+}
+.cv-stat-ledger-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.cv-stat-ledger-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+.cv-stat-ledger-head--gap { margin-top: 8px; }
+.cv-stat-ledger-label {
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-stat-ledger-total {
+  flex: none;
+  margin-left: auto;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* chip 行（DSH 的 .lc-ledger-chips + .lc-ledger-chip）。 */
+.cv-schips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  align-self: start;
+}
+.cv-schip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 1px 5px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cv-schip i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--fg-muted);
+}
+.cv-schip b { flex: none; font-weight: 700; color: var(--fg); }
+.cv-schip-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.cv-schip--more { opacity: 0.7; }
+.cv-schip--dim { opacity: 0.45; }
+
+/* ── 上下文事件（ContextEvents）+ 文件活动（FileActivityCard）—— 2026-12-15 照 DSH 重做 ──
+ * 版式取自 dsh-context 的 `styles/events.css`（.lc-event*）与 `styles/fileCard.css`（.lc-fa*），
+ * 颜色全部换 Deva token（--success 注入 / --danger 压缩 / --accent 读 / --warning 搜 …）。
+ * chips 那套（DSH 的 .lc-gran / .lc-kinds）在这里各自实现，没有跨卡片的通用类。 */
+.cv-evt,
+.cv-file,
+.cv-cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+/* 旧的分隔线只在「没套卡片外壳」时才有意义。套了 .cv-card 之后卡片自己的边框承担分层，
+   再画一条 border-top 就是卡里又横一条线，看着像两层（2026-12-15 卡片化时改）。 */
+.cv-evt:not(.cv-card),
+.cv-file:not(.cv-card),
+.cv-cmd:not(.cv-card) {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+}
+/* 标题行有两种用法：套卡片外壳时由 .cv-card-title（见 layout.css）管布局，这里只在其缺省时补位；
+   否则两套 display/gap 会打架，而它们的特异度相同、结果取决于 CSS 导入顺序。 */
+.cv-evt-head:not(.cv-card-title),
+.cv-file-head:not(.cv-card-title),
+.cv-cmd-head:not(.cv-card-title) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cv-evt-title,
+.cv-file-title,
+.cv-cmd-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-evt-sub,
+.cv-file-sub,
+.cv-cmd-sub {
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cv-evt-empty,
+.cv-file-empty,
+.cv-cmd-empty {
+  font-size: 11px;
+  color: var(--fg-subtle);
+  line-height: 1.5;
+}
+/* ── 上下文事件列表（照 DSH 的 .lc-event / .lc-kind）────────────────── */
+/* chips：DSH 的 .lc-gran（图标按钮组）。选了哪一类就染哪一类的色。 */
+.cv-evt-chips {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  flex-wrap: wrap;
+}
+.cv-evt-chip {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cv-evt-chip:hover { color: var(--fg); background: var(--bg-elevated); }
+.cv-evt-chip--inject { color: var(--success); }
+.cv-evt-chip--compaction { color: var(--danger); }
+.cv-evt-chip--clear { color: var(--cv-aux-violet); }
+.cv-evt-chip.is-on {background: var(--bg-elevated); color: var(--fg);}
+.cv-evt-chip--inject.is-on { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.cv-evt-chip--compaction.is-on { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.cv-evt-chip--clear.is-on { background: color-mix(in srgb, var(--cv-aux-violet) 15%, transparent); color: var(--cv-aux-violet); }
+
+.cv-evt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 240px;
+  overflow-y: auto;
+}
+/* 一行：图标 · 类型标签 · 文字（吃掉剩余宽度）· 轮号 · token · 时间。DSH 的 .lc-event。
+   窄一点时轮号 / token 折到下一行（DSH 用 @container lc-card 查询，Deva 弹层固定宽度，用 flex-wrap 更省事）。 */
+.cv-evt-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+/* 文字那一列给个下限，太窄就不会被压成一条缝（余下的宽度它自己吃掉）。 */
+.cv-evt-label {
+  flex: 1;
+  flex-basis: 180px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 细条纹：隔行浅底（DSH 用 :nth-child(odd)，这里用 even —— 与我们的首行是「最近一条」对齐）。 */
+.cv-evt-row:nth-child(even) {
+  background: color-mix(in srgb, var(--bg-hover) 60%, transparent);
+}
+.cv-evt-row:hover {
+  background: var(--bg-hover);
+}
+.cv-evt-row.is-error {
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+.cv-evt-icon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.cv-evt-icon--inject { color: var(--success); }
+.cv-evt-icon--compaction { color: var(--danger); }
+.cv-evt-icon--clear { color: var(--cv-aux-violet); }
+/* 类型标签（DSH 的 .lc-kind：小色块字，底色是本色 15%）。 */
+.cv-evt-kind {
+  flex: none;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.cv-evt-kind--inject {
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+  color: var(--success);
+}
+.cv-evt-kind--compaction {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  color: var(--danger);
+}
+.cv-evt-kind--clear {
+  background: color-mix(in srgb, var(--cv-aux-violet) 15%, transparent);
+  color: var(--cv-aux-violet);
+}
+.cv-evt-detail {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-evt-turn {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.cv-evt-tokens {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cv-evt-tokens--up { color: var(--success); }
+.cv-evt-tokens--down { color: var(--danger); }
+.cv-evt-time {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.cv-evt-inject-row {
+  display: inline-flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.cv-evt-inject-row b {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cv-evt-note {
+  flex-basis: 100%;
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  line-height: 1.45;
+}
+
+/* ── 文件活动（FileActivityCard）—— 照 DSH 的 .lc-fa-* ────────────── */
+/* 标题右侧的「N 个文件 +71 −19」：DSH 的 .lc-fa-meta。 */
+.cv-file-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+/* chips：DSH 的 .lc-gran + .lc-fa-chip-*（读蓝 / 写绿 / 搜琥珀）。 */
+.cv-file-chips {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-hover);
+  flex-wrap: wrap;
+}
+.cv-file-chip {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--fg-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cv-file-chip:hover { background: var(--bg-elevated); }
+.cv-file-chip--read { color: var(--accent); }
+.cv-file-chip--write { color: var(--success); }
+.cv-file-chip--search { color: var(--warning); }
+.cv-file-chip.is-on {background: var(--bg-elevated); color: var(--fg);}
+.cv-file-chip--read.is-on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.cv-file-chip--write.is-on { background: color-mix(in srgb, var(--success) 14%, transparent); color: var(--success); }
+.cv-file-chip--search.is-on { background: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); }
+
+/* 工具行：搜索 + 排序（DSH 的 .lc-fa-ctl）。 */
+.cv-file-ctl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cv-file-search {
+  flex: 1;
+  min-width: 110px;
+  box-sizing: border-box;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.cv-file-search:focus { border-color: var(--accent); }
+.cv-file-sort {
+  display: flex;
+  gap: 2px;
+  flex: none;
+  flex-wrap: wrap;
+}
+.cv-file-sortbtn {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-file-sortbtn:hover { color: var(--fg); background: var(--bg-hover); }
+.cv-file-sortbtn.is-on {color: var(--fg); background: var(--bg-hover);}
+
+/* 列表（DSH 的 .lc-fa-list / .lc-fa-slot / .lc-fa-item）。 */
+.cv-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.cv-file-item {
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.cv-file-item.is-on {
+  border-color: var(--border);
+  background: var(--bg-hover);
+}
+/* 条纹只在未展开的行上画，展开行靠边框分层（DSH 的 .lc-fa-item-alt:not(.lc-fa-item-on)）。 */
+.cv-file-item.is-alt:not(.is-on) > .cv-file-row {
+  background: color-mix(in srgb, var(--bg-hover) 60%, transparent);
+}
+.cv-file-item.is-alt:not(.is-on) > .cv-file-row:hover {
+  background: var(--bg-hover);
+}
+/* 一行（DSH 的 .lc-fa-row）：箭头 · 徽章位 · 路径 · 操作徽章 · ± · 失败点 · 时间。 */
+.cv-file-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  text-align: left;
+  cursor: pointer;
+}
+.cv-file-row:hover { background: var(--bg-hover); }
+.cv-file-chev {
+  flex: none;
+  width: 10px;
+  font-size: 9px;
+  color: var(--fg-subtle);
+  transition: transform 0.15s;
+}
+.cv-file-chev.is-on { transform: rotate(90deg); }
+/* 徽章位固定宽度：没有徽章时留空，路径的左边界才不会跳（DSH 的 .lc-fa-form 同理）。 */
+.cv-file-langslot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 14px;
+}
+.cv-file-lang {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.2px;
+}
+/* 路径：目录淡色、文件名正常色（DSH 的 .lc-fa-path em / b）。 */
+.cv-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-file-path em {
+  font-style: normal;
+  color: var(--fg-subtle);
+}
+.cv-file-path b { font-weight: 500; }
+/* 操作徽章（DSH 的 .lc-fa-badge：胶囊 + 圆点 + 次数）。 */
+.cv-file-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cv-file-badge i {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.cv-file-badge--read { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.cv-file-badge--write { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
+.cv-file-badge--search { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+/* ± 增删（DSH 的 .lc-fa-delta / .lc-fa-up / .lc-fa-down）。 */
+.cv-file-delta {
+  display: inline-flex;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cv-file-delta--row { flex: none; }
+.cv-file-up { color: var(--success); }
+.cv-file-down { color: var(--danger); }
+.cv-file-time {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 失败点（DSH 的 .lc-br-err-dot）：只是一个小红点，具体次数在展开的明细里。 */
+.cv-file-err {
+  flex: none;
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+/* 展开的逐条操作（DSH 的 .lc-fa-ops：左边一条竖线 + 每行）。 */
+.cv-file-ops {
+  margin: 0 8px 7px 15px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cv-file-op {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cv-file-op:hover { background: var(--bg-hover); }
+/* 操作类型小标签（读 / 写 / 搜）。 */
+.cv-file-op-kind {
+  flex: none;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.cv-file-op-kind--read { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.cv-file-op-kind--write { color: var(--success); background: color-mix(in srgb, var(--success) 14%, transparent); }
+.cv-file-op-kind--search { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+/* 工具名胶囊（DSH 的 .lc-fa-op-tool）。 */
+.cv-file-op-tool {
+  flex: none;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated, var(--bg));
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+}
+.cv-file-op-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+}
+.cv-file-op-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.cv-file-op-empty {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+}
+.cv-file-more,
+.cv-cmd-more,
+.cv-evt-more {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  padding: 3px 4px;
+}
+/* 「显示全部 / 收起」按钮（2026-12-16）：四张卡的列表末尾共用这一个类。
+ * 链接式而不是实心按钮 —— 它是列表末尾的辅助操作，实心按钮会把注意力抢走。
+ * **唯一定义点就在这里**（activity.css 由 ContextComposition.tsx 先导入，比 timing.css 早）；
+ * TimingPanel / FileActivityCard / CommandCard / ContextEvents 四处都用它，不要各写一份。 */
+.cv-tm-morebtn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin-left: 6px;
+  font: inherit;
+  font-size: 10.5px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.cv-tm-morebtn:hover {
+  color: var(--accent-hover);
+}
+.cv-tm-morebtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+.cv-file-note,
+.cv-cmd-note {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  line-height: 1.45;
+}
+
+/* ── 命令执行（CommandCard）—— 2026-12-15 照 DSH 的 commandPanel.css 重写 ────────
+ * 结构和 DSH 一致：卡片标题右侧筛选 chips；下面两栏 —— 左「摘要 / 值得注意 / 程序」，
+ * 右「搜索 + 最新/最慢 + 列表」。DSH 类名前缀 lc-cmd-* → cv-cmd-*，颜色换 Deva token。 */
+.cv-cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cv-cmd-chips {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.cv-cmd-chip {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-cmd-chip:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+.cv-cmd-chip.is-on {
+  color: var(--fg);
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.cv-cmd-chip--fail.is-on {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.cv-cmd-chip--slow.is-on {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+}
+.cv-cmd-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
+  gap: 14px;
+  align-items: start;
+}
+.cv-cmd-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.cv-cmd-rail-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg);
+  padding-bottom: 4px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+.cv-cmd-kpis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+}
+.cv-cmd-kpi {
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-hover);
+  text-align: left;
+}
+.cv-cmd-kpi b {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-cmd-kpi span {
+  font-size: 10px;
+  color: var(--fg-muted);
+}
+.cv-cmd-kpi--time b { color: color-mix(in srgb, var(--info) 60%, var(--fg)); }
+.cv-cmd-kpi--fail b { color: color-mix(in srgb, var(--danger) 80%, var(--fg)); }
+.cv-cmd-kpi--run b { color: color-mix(in srgb, var(--success) 60%, var(--fg)); }
+.cv-cmd-attn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.cv-cmd-attn-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: var(--bg-hover);
+  color: var(--fg);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.cv-cmd-attn-row:hover { background: var(--bg-active, var(--bg-hover)); }
+.cv-cmd-attn--slow { --attn: var(--warning); }
+.cv-cmd-attn--fail { --attn: var(--danger); }
+.cv-cmd-attn--rep { --attn: var(--cv-aux-violet); }
+.cv-cmd-attn-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--attn, var(--fg-muted));
+}
+.cv-cmd-attn-k {
+  flex: none;
+  width: 56px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-cmd-attn-v {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--fg);
+}
+.cv-cmd-attn-n {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--attn, var(--fg-muted));
+}
+.cv-cmd-progs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.cv-cmd-prog {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 6px 3px;
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cv-cmd-prog:hover { background: var(--bg-hover); }
+.cv-cmd-prog.is-on {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.cv-cmd-prog-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  align-self: center;
+  background: var(--accent);
+}
+.cv-cmd-prog-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+.cv-cmd-prog-n {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.cv-cmd-prog-bar {
+  position: absolute;
+  left: 6px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0.4;
+  pointer-events: none;
+}
+.cv-cmd-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cv-cmd-ctl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.cv-cmd-search {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.cv-cmd-search:focus { border-color: var(--accent); }
+.cv-cmd-sort {
+  display: flex;
+  gap: 2px;
+  flex: none;
+}
+.cv-cmd-sortbtn {
+  appearance: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: none;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-cmd-sortbtn:hover { color: var(--fg); background: var(--bg-hover); }
+.cv-cmd-sortbtn.is-on {color: var(--fg); background: var(--bg-hover);}
+.cv-cmd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.cv-cmd-item {
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.cv-cmd-item.is-on {
+  border-color: var(--border);
+  background: var(--bg-hover);
+}
+.cv-cmd-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 5px 6px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.cv-cmd-row:hover { background: var(--bg-hover); }
+.cv-cmd-chev {
+  flex: none;
+  width: 10px;
+  font-size: 9px;
+  color: var(--fg-subtle);
+  transition: transform 0.15s;
+  line-height: 1.5;
+}
+.cv-cmd-chev.is-on { transform: rotate(90deg); }
+.cv-cmd-st {
+  flex: none;
+  width: 13px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.cv-cmd-st.is-ok { color: var(--fg-subtle); }
+.cv-cmd-st.is-fail { color: var(--danger); }
+.cv-cmd-st.is-kill { color: var(--warning); }
+.cv-cmd-st.is-run { color: var(--accent); }
+.cv-cmd-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.cv-cmd-desc {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-cmd-cmd {
+  font-size: 11px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.cv-cmd-prog-tag {
+  display: inline-block;
+  margin-right: 5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-elevated, var(--bg));
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.cv-cmd-dur {
+  flex: none;
+  min-width: 46px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cv-cmd-dur.is-slow { color: var(--warning); font-weight: 600; }
+.cv-cmd-time {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1.6;
+}
+.cv-cmd-detail {
+  margin: 2px 8px 8px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cv-cmd-full {
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--fg);
+}
+.cv-cmd-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cv-cmd-fact-note {
+  color: var(--fg-subtle);
+  font-size: 10.5px;
+}
+/* 卡片变窄（如 820px 弹层被缩）时两栏改成上下结构（DSH 的 @container 阈值）。 */
+@media (max-width: 700px) {
+  .cv-cmd-body { display: flex; flex-direction: column; }
+  .cv-cmd-rail { flex-direction: row; flex-wrap: wrap; gap: 8px 16px; }
+  .cv-cmd-rail-sec { flex: 1 1 200px; }
+}
