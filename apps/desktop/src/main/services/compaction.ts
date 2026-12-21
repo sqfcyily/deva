@@ -9,6 +9,9 @@ import { stubLongInforms } from './handoff'
 import { findRepetition } from './repetition'
 import {
   COMPACT_MARKER,
+  INSERT_MARKER,
+  NOTIFY_MARKER,
+  insertBody,
   isAutoNudge,
   isGenuineUserTurn,
   lastTurnStart,
@@ -46,6 +49,9 @@ export interface CompactModelConfig {
 export {
   AUTO_MARKER,
   COMPACT_MARKER,
+  INSERT_MARKER,
+  NOTIFY_MARKER,
+  insertBody,
   isAutoNudge,
   isCompactionSummary,
   lastTurnStart,
@@ -53,32 +59,12 @@ export {
   modelStart
 } from './model-view'
 
-/**
- * 后台任务通知消息的标记前缀：后台子智能体结束、主智能体空闲时，主进程以它开头注入一条 user 消息并自动
- * 起一轮。它**算一轮起点**（展示为一行系统通知而非用户气泡，轮下标照常对齐），标记后的首行是展示用标题。
- */
-export const NOTIFY_MARKER = '⟦deva:notify⟧'
-
-/**
- * 插入消息的标记前缀：回合进行中用户发来的消息，以一个 text 块附在某步工具结果之后交给模型（见 chat.ts 的
- * pendingInserts）。它**不算一轮起点**（所在的 user 消息含 tool_result），展示为执行步骤里的一个节点。
- * 格式：标记 + 写给模型的一行说明 + 换行 + 用户原文。
- */
-export const INSERT_MARKER = '⟦deva:insert⟧'
-
 /** 插入消息交给模型的完整文本。 */
 export function insertText(body: string, en: boolean): string {
   const note = en
     ? '(The user sent the following message while you were working. Take it into account for the rest of the task, then carry on.)'
     : '（以下是用户在你执行过程中发来的消息，请据此调整接下来的工作，然后继续完成任务。）'
   return `${INSERT_MARKER}${note}\n${body}`
-}
-
-/** 插入消息的用户原文；不是插入消息则为 null。 */
-export function insertBody(text: string): string | null {
-  if (!text.startsWith(INSERT_MARKER)) return null
-  const nl = text.indexOf('\n')
-  return nl >= 0 ? text.slice(nl + 1) : ''
 }
 
 export type { CompactStatus } from '../../shared/chat-protocol'
