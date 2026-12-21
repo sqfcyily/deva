@@ -1,0 +1,54 @@
+/* 「说明」折叠块（NoteFold）—— 2026-12-17。
+ * 所有卡片底部的口径说明统一走这里：默认收起，点「说明 ▾」展开。
+ * 颜色/字号跟原来那些 .cv-*-note 一致（10.5px / --fg-subtle / 行高 1.45），
+ * 展开后正文仍在 .cv-fold-body 里，原来的 note 类名可以继续挂在正文上（外层不再撑开卡片高度）。 */
+
+.cv-fold {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  line-height: 1.45;
+}
+
+.cv-fold-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: var(--fg-muted);
+  font-size: 10.5px;
+  padding: 1px 3px;
+  margin-left: -3px;
+  border-radius: 4px;
+}
+/* 去掉 Chromium 自带的折叠三角（我们用 ::before 画一个能旋转的） */
+.cv-fold-sum::-webkit-details-marker {
+  display: none;
+}
+.cv-fold-sum::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  transform: rotate(0deg);
+  transition: transform 0.15s ease;
+}
+.cv-fold[open] > .cv-fold-sum::before {
+  transform: rotate(180deg);
+}
+.cv-fold-sum:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+
+.cv-fold-body {
+  padding: 3px 0 0;
+}
+/* 正文里如果还有居中的空态文字之类的 margin 段落，照原来的 note 类走，这里不再叠间距。 */
+.cv-fold-body > * {
+  margin: 0;
+}

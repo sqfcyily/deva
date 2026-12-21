@@ -1,0 +1,499 @@
+/**
+ * 上下文透视面板的样式。派生自 bowenliang123/dsh-context v0.87.1（Apache-2.0）的
+ * `stackedBar.css` / `stats.css` 的对应规则。
+ *
+ * **已修改（这是移植 CSS 唯一真正的适配工作）**：
+ *   · 上游引用 16 个宿主 token（`--dsw-alias-*`）；这里全部映射到 Deva 的 `--bg/--fg/--border/...`
+ *   · 上游的 Tailwind 工具类（`stroke-4`、`@max-[240px]/lc-card`、`animate-lc-*`）改成显式 CSS
+ *   · 类名前缀 `lc-*` → `cv-*`（避免与 Deva 既有的 `.cf-*` 撞名，AGENTS.md 4.1 有这条红线）
+ */
+
+/* ── 容器 ─────────────────────────────────────────────────────── */
+/* 旧的单列容器 .cv-panel / 头部 .cv-head / 脚注 .cv-note 已随卡片化改版删掉
+   （2026-12-15）：容器改为 .cv-root + .cv-cols（见 layout.css），总量读数移进各卡片标题右侧的
+   .cv-card-sub，脚注改为 .cv-foot。留着这三条只会让人以为它们还在用。 */
+
+/* ── 七类颜色的深色覆盖（2026-12-15 补）─────────────────────────────
+ *
+ * vendor/categories.ts 的 CATS 用的是 Tailwind v4 的 500 档原值（oklch，L 在 58~77%）。
+ * 浅底（#ffffff）上清楚，但深底（#1e1e20）上 L 偏高的几类会「发白、糊成一片」——
+ * 尤其 amber-500（L 76.9%，工具定义）与 green-500（L 72.3%，用户消息）。
+ *
+ * 做法：深色下把每一类的 L 提一档、C 略降（保持色相不变，用户靠色相认类），
+ * 用 CSS 变量 `--cv-cat-*` 承载，`vendor/categories.ts` 里改成引用变量。
+ * **浅色主题的值一个字不改**（变量默认值就是原来那批 oklch）。
+ *
+ * 为什么不直接用 Deva 的 --success/--info：那套只有 4 个语义色，而这里要 8 类可区分，
+ * 从语义色里挑必然撞车（已经撞过一次：inject 的紫与 reasoning 的 fuchsia）。
+ */
+:root {
+  --cv-cat-system: oklch(58.5% 0.233 277.117);
+  --cv-cat-tools: oklch(76.9% 0.188 70.08);
+  --cv-cat-user: oklch(72.3% 0.219 149.579);
+  --cv-cat-inject: oklch(62.7% 0.265 303.9);
+  --cv-cat-skill: oklch(70.5% 0.213 47.604);
+  --cv-cat-assistant: oklch(62.3% 0.214 259.815);
+  --cv-cat-tool: oklch(70.4% 0.14 182.503);
+  --cv-cat-reasoning: oklch(66.7% 0.295 322.15);
+}
+/* 深色：L 统一抬到 72~80%，C 略降 10~15%（深底上高饱和会显得刺眼、还会压过背景），色相不动。 */
+:root[data-theme='dark'] {
+  --cv-cat-system: oklch(72% 0.2 277.117);
+  --cv-cat-tools: oklch(82% 0.16 70.08);
+  --cv-cat-user: oklch(80% 0.19 149.579);
+  --cv-cat-inject: oklch(74% 0.23 303.9);
+  --cv-cat-skill: oklch(78% 0.19 47.604);
+  --cv-cat-assistant: oklch(72% 0.19 259.815);
+  --cv-cat-tool: oklch(78% 0.12 182.503);
+  --cv-cat-reasoning: oklch(76% 0.25 322.15);
+}
+
+/* ── 辅色（清空 / 技能 / 等你回话）─────────────────────────────────
+ *
+ * 这三处原来是写死的十六进制（#8b5cf6 紫、#e0a34a 琥珀），浅深主题共用一个值。
+ * 按 WCAG 相对亮度公式实测（不是估）：
+ * · #8b5cf6 在深底 #1e1e20 上 **3.9:1** —— 勉强过 3:1 的非文本门槛，做小字偏弱；
+ * · #e0a34a 在白底 #ffffff 上 **2.2:1** —— 正文级小字用它不合格，亮底上直接糊。
+ * 所以拆成变量 + 深浅各一份，语义不变（紫 = 清空/技能/重复，琥珀 = 等你回话）：
+ * · 浅色 --cv-aux-violet #7c3aed 白底 **5.7:1**、--cv-aux-amber #b45309 白底 **5.0:1**（都过 4.5:1 正文线）；
+ * · 深色 --cv-aux-violet #a78bfa 深底 **6.1:1**、--cv-aux-amber #fbbf24 深底 **10.0:1**（9.97）。
+ */
+:root {
+  --cv-aux-violet: #7c3aed;
+  --cv-aux-amber: #b45309;
+}
+:root[data-theme='dark'] {
+  --cv-aux-violet: #a78bfa;
+  --cv-aux-amber: #fbbf24;
+}
+
+/* ── 堆叠条 ───────────────────────────────────────────────────── */
+.cv-stacked-wrap {
+  position: relative;
+  width: 100%;
+}
+.cv-stacked {
+  display: flex;
+  width: 100%;
+  border-radius: 5px;
+  overflow: hidden;
+  position: relative;
+  /* 轨道底色：上游用 neutral-500 18%（深色 32%） */
+  background: color-mix(in srgb, var(--fg-subtle) 18%, transparent);
+}
+:root[data-theme='dark'] .cv-stacked {
+  background: color-mix(in srgb, var(--fg-subtle) 32%, transparent);
+}
+.cv-seg {
+  height: 100%;
+  transform-origin: 0 50%;
+  transition:
+    filter 0.2s ease-in-out,
+    opacity 0.2s ease-in-out;
+  animation: cv-seg-in 0.4s ease-out both;
+  /* 逐段延迟：--cv-i 由组件写入，最多 8 段（再多就一起出现，避免开场太拖沓） */
+  animation-delay: calc(var(--cv-i, 0) * 40ms);
+}
+.cv-seg-on {
+  filter: brightness(1.18);
+}
+.cv-free {
+  height: 100%;
+  box-sizing: border-box;
+  transform-origin: 0 50%;
+  transition: box-shadow 0.2s ease-in-out;
+  animation: cv-seg-in 0.4s ease-out both;
+  animation-delay: calc(var(--cv-i, 0) * 40ms);
+}
+.cv-free-on {
+  border: 2px dashed var(--fg-subtle);
+  border-radius: 3px;
+}
+.cv-dim .cv-seg {
+  opacity: 0.35;
+}
+.cv-dim .cv-seg-on {
+  opacity: 1;
+}
+.cv-dim .cv-free {
+  opacity: 0.35;
+}
+.cv-dim .cv-free-on {
+  opacity: 1;
+}
+/* 「已用总量」描边框：只在 hover 时出现 */
+.cv-occupied-box {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border: 2px solid var(--fg-muted);
+  border-radius: 5px;
+  box-sizing: border-box;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--bg-elevated);
+}
+
+/* 条尾两段斜线：压缩余量（warn 色）与输出预留（accent 色），各 24% */
+.cv-reserve {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  cursor: help;
+}
+.cv-reserve-headroom {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--warning) 24%, transparent) 0 5px,
+    transparent 5px 10px
+  );
+}
+.cv-reserve-output {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--accent) 24%, transparent) 0 5px,
+    transparent 5px 10px
+  );
+}
+/* 自动压缩触发线：9px 热区 + 中间 2px 实线 */
+.cv-trigger {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  transform: translateX(-50%);
+  z-index: 1;
+  cursor: help;
+}
+.cv-trigger::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--warning);
+}
+
+/* 悬停气泡 */
+.cv-bar-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  box-sizing: border-box;
+  max-width: min(240px, 80%);
+  padding: 5px 8px;
+  line-height: 1.45;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+.cv-tip-head {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-tip-fig {
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.cv-tip-note {
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+/* ── 图例 ─────────────────────────────────────────────────────── */
+.cv-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 6px 14px;
+}
+.cv-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--fg);
+  padding: 1px 6px;
+  border-radius: 6px;
+  cursor: default;
+  transition: background-color 0.2s ease-in-out;
+}
+.cv-chip i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+  transition: box-shadow 0.2s ease-in-out;
+}
+.cv-chip-label {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cv-chip-nums {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cv-chip-nums em {
+  font-style: normal;
+  color: var(--fg-muted);
+}
+.cv-chip-on {background: var(--bg-hover);}
+.cv-chip-on i {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* ── 「当前上下文」卡的大数字行（照 DSH 的 .lc-overview-num）────────────── */
+.cv-overview-num {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.cv-overview-num > b {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cv-overview-num > span {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.cv-overview-pct {
+  margin-left: auto;
+  font-size: 11px;
+}
+.cv-overview-pct b {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--fg);
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 环图 + 右侧列表 ──────────────────────────────────────────── */
+.cv-donut-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+/* Token 统计卡的环图行（2026-12-16）：比通用的 .cv-donut-row 紧一点。
+ *
+ * 这一段专治「这张卡太高」：820px 弹层里这张卡约 390px 宽（卡内约 366px），
+ * 环图 96px + gap 16px 之后只剩约 250px，而 .cv-sl 默认的列宽下限是 min(150px, 100%)，
+ * 2×150+8=308 > 250 → 只能排 1 列 × 8 行，卡片被撑成两倍多高。
+ *
+ * 这里不动 .cv-sl 本身（耗时统计卡也在用它，那边宽度与行数都不同），
+ * 只在本卡内层套一个 .cv-tok-sl 覆盖列宽：116px 的两列 → 2×116+8=240 ≤ 250，排成 2 列 × 4 行。
+ * 再窄（< 240px）时退化成 1 列，与原来行为一致，不会溢出。
+ */
+.cv-donut-row--tok {
+  gap: 12px;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.cv-tok-sl {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* ★ 真正排成多列的是里面的 `.cv-sl`（SliceList 的根节点），不是外面这层 .cv-tok-sl。
+   2026-12-16 第一版把 grid 写在 .cv-tok-sl 上 → 内层 .cv-sl 自己还是 150px 的 grid，
+   253px 宽下仍退化成 1 列 × 8 行（装完打开仍是竖排）。所以目标选择器必须写 `.cv-tok-sl .cv-sl`。 */
+.cv-tok-sl .cv-sl {
+  grid-template-columns: repeat(auto-fill, minmax(min(116px, 100%), 1fr));
+  gap: 2px 10px;
+}
+/* 卡内那两行文字（名 + 百分比 / ≈token）收紧：字号 12→11.5、行高 1.25→1.2，
+   一行的总高从约 34px 降到约 30px，4 行再省 16px。 */
+.cv-tok-sl .cv-sl-row {
+  gap: 0;
+  padding: 0 4px;
+  margin: 0;
+  font-size: 11.5px;
+}
+.cv-tok-sl .cv-sl-label {
+  line-height: 1.2;
+}
+.cv-tok-sl .cv-sl-sub {
+  margin-left: 14px;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.cv-tok-sl .cv-sl-pct {
+  min-width: 30px;
+}
+
+/* Token 统计卡的脚注（累计口径说明）与空态（没有 requestLog 的旧会话）。
+   与 layout.css 的 .cv-foot 同形，但不吃整卡宽度（它在卡片中间、位于环图行之后）。
+   2026-12-16：正文压成一句（原来两长句占了 3 行），细节全挪进 title tooltip。
+   这里显式写明「悬停可看口径」——否则用户不知道还有更多内容。 */
+.cv-tok-note {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  line-height: 1.45;
+}
+.cv-tok-empty {
+  font-size: 11px;
+  color: var(--fg-subtle);
+  line-height: 1.5;
+  padding: 6px 0;
+}
+.cv-donut {
+  position: relative;
+  flex: none;
+}
+.cv-donut svg {
+  display: block;
+}
+.cv-donut-track {
+  fill: none;
+  stroke-width: 4;
+  stroke: color-mix(in srgb, var(--fg-subtle) 18%, transparent);
+}
+.cv-donut-seg {
+  fill: none;
+  stroke-width: 4;
+  transition: opacity 0.2s ease-in-out;
+  animation: cv-donut-in 0.45s ease-out both;
+  animation-delay: calc(var(--cv-i, 0) * 50ms);
+}
+.cv-donut-dim .cv-donut-seg {
+  opacity: 0.35;
+}
+.cv-donut-dim .cv-donut-seg-on {
+  opacity: 1;
+}
+.cv-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  pointer-events: none;
+  text-align: center;
+  padding: 0 7px;
+  box-sizing: border-box;
+}
+.cv-donut-center b {
+  line-height: 1.15;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.cv-donut-center span {
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+.cv-sl {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 4px 8px;
+}
+.cv-sl-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  min-width: 0;
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin: 0 -6px;
+  cursor: default;
+  transition: background-color 0.2s ease-in-out;
+}
+.cv-sl-row-on {
+  background: var(--bg-hover);
+}
+.cv-sl-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cv-sl-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.cv-sl-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-sl-pct {
+  flex: none;
+  min-width: 34px;
+  text-align: right;
+  font-weight: 700;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.cv-sl-sub {
+  margin-left: 14px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── 脚注 ─────────────────────────────────────────────────────── */
+/* .cv-note 已改名为 .cv-foot 并移入 layout.css（2026-12-15 卡片化）。 */
+
+/* ── 动画 ─────────────────────────────────────────────────────── */
+@keyframes cv-seg-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes cv-donut-in {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cv-seg,
+  .cv-free,
+  .cv-donut-seg {
+    animation: none;
+  }
+}

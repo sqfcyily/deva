@@ -1,0 +1,55 @@
+/* 面板宽度覆盖：面板里现在有四块内容（阈值滑块 / 七类构成 / 图例 / 环图+列表 / 时间线），
+ * 320px 装不下 —— 实测七类图例会挤成一条、时间线只露几根柱、右侧列表被裁。
+ * 这里把面板加宽到 460px 并允许纵向滚动（内容比屏幕高时不再顶出视口）。
+ *
+ * 为什么不用等比缩放硬塞进 320px：七类 + 时间线是信息密集面板，压缩宽度等于把信息藏起来。
+ * 桌面端输入框上方有足够横向空间，加宽是更合理的选择。
+ */
+.cf-usage-panel {
+  width: 460px;
+  max-width: min(460px, calc(100vw - 40px));
+  /* 内容多时（时间线 + 环图 + 图例）可能的最高高度，超出就在面板内滚动，
+     别顶出视口导致点不到底部按钮。 */
+  max-height: min(560px, calc(100vh - 160px));
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* 窄窗口（<520px，例如手机版或缩小的窗口）：退回单列，不强行 460。 */
+@media (max-width: 520px) {
+  .cf-usage-panel {
+    width: calc(100vw - 24px);
+    max-width: none;
+  }
+}
+
+/* 上下文透视面板的宽度参考：给内部块一个「按面板宽度而非视口宽度」算布局的依据
+   （2026-12-15 卡片化后容器从 .cv-panel 改名 .cv-root）。 */
+.cv-root {
+  container-type: inline-size;
+}
+
+/* 面板里每个直接子项都不许被 flex 压扁。
+ *
+ * 为什么必须写（2026-12-01 实测事故）：
+ * 面板是 `display:flex; flex-direction:column` + `max-height: min(560px, …)`。flex 容器超高时
+ * 会按 flex-shrink 依次压缩子项，而**压缩记录块 `.cf-usage-panel__log` 是最后一个子项**、
+ * 只有 `max-height: 180px`、没有固定高度与内容撑底 —— 它依次被压成 0 高，
+ * 于是「滚到底也看不到压缩记录」。更糟的是压扁后总高度不溢出，`overflow-y: auto`
+ * 连滚动条都不出现，看起来就像「这块被删了」。
+ *
+ * 加 flex-shrink: 0 之后：每块保持自己的高度、面板真的溢出、滚动条正常出现、
+ * 压缩记录滚一下就在底部。
+ */
+.cf-usage-panel > * {
+  flex-shrink: 0;
+}
+
+/* 面板滚动条：细一点，别把 460px 挤掉 8px 造成横向溢出。 */
+.cf-usage-panel::-webkit-scrollbar {
+  width: 8px;
+}
+.cf-usage-panel::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}

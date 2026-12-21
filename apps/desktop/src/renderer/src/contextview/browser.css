@@ -1,0 +1,595 @@
+/* ── 上下文浏览器（派生自 dsh-context v0.92.0 browser.css，Apache-2.0）──────────
+ * 已修改：--dsw-alias-* → Deva tokens；lc-* → cv-*；容器查询 @container lc-card
+ * 改成普通 @media（Deva 没有那套 container 命名）；
+ * 2026-12-15 照 DSH 版式补：标题行右侧 DNA 开关、工具条（选步 / 比前步比前轮 / 全量增量）、
+ * 信息行（位置 + 合计靠右）、行内 ±N 徽标、DNA 扁平列表。 */
+
+.cv-br {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* 旧的分隔线只在没套卡片外壳时生效（套了 .cv-card 后由卡片边框承担分层）。 */
+.cv-br:not(.cv-card) {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.cv-br-head:not(.cv-card-title) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+.cv-br-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-br-sub {
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+/* DNA 开关：推到标题行最右（截图里它就在标题右侧）。 */
+.cv-br-dna-ctl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+/* ── 工具条（DSH 的 .lc-br-ctl / .lc-br-base-ctl / .lc-br-mode-ctl）──────────
+ * 单独占一行、整条靠右。注：`.cv-br` 是 column 容器，子元素会被 stretch 满宽，
+ * 故靠右由 `justify-content: flex-end` 实现（横轴方向对 flex-direction:row 有效）。 */
+.cv-br-ctl {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-self: stretch;
+}
+/* 选步下拉：DSH 的 .lc-br-pick（浅底、圆角、高度 21px）。 */
+.cv-br-pick {
+  flex: none;
+  height: 22px;
+  min-width: 92px;
+  max-width: 150px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cv-br-pick:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cv-br-pick:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+/* 分段按钮组（DSH 的 .lc-gran）。 */
+.cv-br-seg {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--bg-inset);
+}
+/* 单颗按钮：DSH 的 .lc-gran-btn（11px、无边框、当前态黑底白字）。 */
+.cv-br-btn {
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-br-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.cv-br-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* 当前态 = 黑底（DSH 用 button-primary-fill；Deva 用 --fg 反色，深浅主题都对）。 */
+.cv-br-btn-on,
+.cv-br-btn-on:hover {
+  background: var(--fg);
+  color: var(--bg-elevated);
+}
+/* 「全量 / 增量」那一组不加底色容器（DSH 的分组容器只给 --lc-line-fine 描边，这里省掉）。 */
+.cv-br-mode {
+  background: transparent;
+  padding: 0;
+}
+
+/* ── 信息行（DSH 的 .lc-br-meta）────────────────────────────── */
+.cv-br-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  padding: 2px 0 0;
+}
+.cv-br-meta b {
+  font-weight: 600;
+  color: var(--fg);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-br-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+/* 合计：靠右（DSH 的 .lc-est 用 margin-left:auto 顶到右边）。 */
+.cv-br-figure {
+  margin-left: auto;
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.cv-br-fig-label {
+  color: var(--fg-subtle);
+}
+.cv-br-fig-value {
+  font-weight: 700;
+  color: var(--fg);
+}
+
+/* ── 七行 ────────────────────────────────────────────────── */
+.cv-br-cat {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+/* 行底按类色做一层淡渐变：七行在视觉上分得开，但不抢内容 */
+.cv-br-cat-row {
+  --cv-cat-tint: linear-gradient(
+    118deg,
+    color-mix(in srgb, var(--cv-cat-hue, transparent) 9%, transparent),
+    transparent 52%,
+    color-mix(in srgb, var(--cv-cat-hue, transparent) 10%, transparent)
+  );
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: var(--cv-cat-tint), transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  padding: 7px 10px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 8px;
+  transition: background-color 0.15s ease;
+}
+.cv-br-cat-row:disabled {
+  cursor: default;
+}
+.cv-br-cat-row:hover:not(:disabled) {
+  background: var(--cv-cat-tint), var(--bg-hover);
+}
+.cv-br-cat-on .cv-br-cat-row {
+  background: var(--cv-cat-tint), var(--bg-hover);
+}
+.cv-br-cat-on .cv-br-cat-row i {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.cv-br-cat-open .cv-br-cat-row {
+  background: var(--cv-cat-tint), var(--bg-hover);
+}
+.cv-br-cat-empty {
+  opacity: 0.55;
+}
+.cv-br-cat-row i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.cv-br-chev {
+  flex: none;
+  width: 10px;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-subtle);
+}
+.cv-br-chev::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-right: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.cv-br-chev-on::before {
+  transform: rotate(45deg);
+}
+.cv-br-cat-label {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-br-cat-count {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+/* 增量徽标（DSH 的 .lc-br-tdelta-up / -down）：涨用 success、跌用 danger。 */
+.cv-br-delta {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cv-br-delta-up {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 15%, transparent);
+}
+.cv-br-delta-down {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+}
+.cv-br-cat-tokens {
+  margin-left: auto;
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cv-br-pct {
+  flex: none;
+  width: 36px;
+  text-align: right;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cv-br-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--fg-subtle);
+  padding: 2px 10px 4px;
+}
+
+/* ── 「显示更多 / 收起」按钮条（2026-12-16 补）─────────────────
+ * 用户反馈：展开后只列前 8 条、只剩一行字，没有按钮能点开后续。
+ * 默认仍是 8 条，这里只提供「点开更多」的入口；长会话按 200 条一页递进，避免一次塞爆 DOM。 */
+.cv-br-morebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 10px 6px;
+  border-top: 1px dashed var(--border);
+  margin-top: 2px;
+}
+.cv-br-more {
+  font-size: 11px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.cv-br-morebtn {
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-br-morebtn:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.cv-br-morebtn:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cv-br-body {
+  border-top: 1px solid var(--border);
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+/* 条目列表的可滚动内层（2026-12-16 补）：
+ * 用户反馈「展开以后不要把整个模块拉长，要能上下滑动」。这里限高 + 内滚动，
+ * 上面点「再显示 200 条」之后多出来的条目在框内滚，而不是把整张卡片撑到几千像素高。
+ * 220px ≈ 8~10 行，刚够「一眼看到这一类的样子」，又不至于占掉整张卡。
+ * 左右各留一点内边距给滚动条，避免它压在 token 数字上。 */
+.cv-br-body-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-right: 2px;
+}
+/* 滚动条细一点，别把 400px 宽的面板挤出横向滚动条（与 .cf-usage-panel 同样的处理）。 */
+.cv-br-body-scroll::-webkit-scrollbar,
+.cv-br-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+.cv-br-body-scroll::-webkit-scrollbar-thumb,
+.cv-br-scroll::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+.cv-br-body-scroll::-webkit-scrollbar-thumb:hover,
+.cv-br-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+.cv-br-elem {
+  border-radius: 6px;
+}
+.cv-br-elem:nth-child(even of .cv-br-elem) {
+  background: color-mix(in srgb, var(--fg-subtle) 6%, transparent);
+}
+.cv-br-elem-on {
+  background: var(--bg-hover);
+}
+.cv-br-elem-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 6px;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 6px;
+}
+.cv-br-elem-row:disabled {
+  cursor: default;
+}
+.cv-br-elem-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-br-err-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.cv-br-tag {
+  flex: none;
+  font-size: 10px;
+  color: var(--fg-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 5px;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-br-tokens {
+  flex: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 单条内容的展开体（`<pre>`）。
+ *
+ * 2026-12-16 调整：它现在位于 `.cv-br-body-scroll`（外层已 220px 限高 + 内滚动）里面，
+ * 若自己也限 220px 就变成「箱中箱」——鼠标滚轮在 pre 上只能翻 pre、翻不到别的条目，
+ * 外层滚动条还会因为内层限高而失效。故去掉 max-height 让它随外层一起滚，
+ * 只保留横向滚动（长行不至于撑破面板宽度）。 */
+.cv-br-content {
+  margin: 0;
+  padding: 6px 10px 8px 27px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: auto;
+  overflow-y: visible;
+}
+
+/* ── DNA（扁平）列表（DSH 的 .lc-br-flat）─────────────────────
+ * 外层 .cv-br-dna-wrap 只是「滚动区 + 固定在底部的按钮条」的容器，本身不限高。 */
+.cv-br-dna-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+}
+/* 滚动区保留原来的 320px 限高（DNA 是整列扁平表，比七行展开区需要更高一点）。 */
+.cv-br-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-top: 2px;
+}
+.cv-br-flatrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+.cv-br-flatrow:nth-child(even) {
+  background: color-mix(in srgb, var(--fg-subtle) 6%, transparent);
+}
+/* 类名小标签（DSH 的 catChip）：浅色底 + 类色字，深底浅底都看得清（不用类色实底压白字）。 */
+.cv-br-chip {
+  flex: none;
+  font-size: 10px;
+  font-style: normal;
+  line-height: 1.6;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: var(--cv-chip-hue, var(--fg));
+  background: color-mix(in srgb, var(--cv-chip-hue, transparent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cv-chip-hue, transparent) 40%, transparent);
+  white-space: nowrap;
+}
+.cv-br-flat-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+}
+
+/* 窄面板：把「N 项」藏掉，优先保证类名与 token 不被挤掉 */
+@media (max-width: 430px) {
+  .cv-br-cat-count {
+    display: none;
+  }
+  /* 工具条在 400px 左右会挤：选步下拉独占一行，两个按钮组留第二行。 */
+  .cv-br-ctl {
+    gap: 4px 6px;
+  }
+  .cv-br-pick {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .cv-br-meta b {
+    max-width: 100%;
+  }
+  /* 合计换到第二行靠左（别和位置标签抢同一行） */
+  .cv-br-figure {
+    margin-left: 0;
+  }
+}
+
+/* 「可回溯到 X（多久前）」小字（2026-12-17）：requestLog 条数有限，得让用户知道选步能选到多早。 */
+.cv-br-span {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+  white-space: nowrap;
+  margin-right: auto;
+}
+
+/* 七行列表容器（2026-12-17 加）：展开区的高度**定死**，收起时用等高的占位顶着。
+ * 用户反馈：点开某一类后整张卡片被撑高、收起又缩回去 ——「模块一会大一会小」。
+ * 做法：`--cv-br-expand-h` 固定 = 展开区总高（滚动区 + 分隔线 + 内边距 + 按钮条）。
+ *   收起：.cv-br-rows 用 padding-bottom 顶出这块空白；
+ *   展开：空白收掉，`.cv-br-body` 以同样的高度顶上，内部滚动。
+ * 于是无论点开哪一类、有几条、单条展开多少，整张卡的高度都不变。 */
+.cv-br-rows {
+  --cv-br-expand-h: 252px;
+  padding-bottom: var(--cv-br-expand-h);
+}
+.cv-br-rows--open {
+  padding-bottom: 0;
+}
+.cv-br-rows--open .cv-br-body {
+  height: var(--cv-br-expand-h);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+/* 展开区里滚动层吃掉剩余高度（按钮条固定贴底）。 */
+.cv-br-rows--open .cv-br-body-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+}
+@media (max-width: 620px) {
+  /* 窄屏一列排布时不再预留（那会白占半屏）。 */
+  .cv-br-rows,
+  .cv-br-rows--open .cv-br-body {
+    height: auto;
+    padding-bottom: 0;
+  }
+  .cv-br-rows--open .cv-br-body-scroll {
+    max-height: 220px;
+  }
+}
+
+/* ── 2026-12-17 增：范围切换（当前上下文 / 全历史）与「历史」标记 ─────────────── */
+
+/* 标题行里的范围切换：与 DNA 按钮同排。
+ * ⚠ 一个头部只能有一个 margin-left:auto（AGENTS 4.9）：这里让它吃空白，
+ *   原本吃空白的 .cv-br-dna-ctl 在 :has 下退回 0，否则两个 auto 会把它们拆到两头。 */
+.cv-br-scope {
+  margin-left: auto;
+  margin-right: 6px;
+}
+.cv-br-head:has(.cv-br-scope) .cv-br-dna-ctl {
+  margin-left: 0;
+}
+/* reasoning 行的「不计入」提示：比正数淡一点，不抢占比的视觉位置。 */
+.cv-br-aside {
+  color: var(--fg-subtle);
+  font-size: 11px;
+}
+/* 展开区的范围说明（一行小字）：说明这一批条目是当前上下文还是全历史。 */
+.cv-br-scope-note {
+  padding: 2px 8px 4px;
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+/* 「历史」小标：琥珀底、不参与列表内的 token 高亮。 */
+.cv-br-tag-hist {
+  background: var(--cv-aux-amber, #d97706);
+  color: #fff;
+  opacity: 0.85;
+}
+/* 历史条目的 token 数淡一点（它不在合计里，别和当前上下文的数字抢眼）。 */
+.cv-br-tokens-hist {
+  color: var(--fg-subtle);
+  text-decoration: line-through dotted;
+  text-decoration-color: var(--border);
+}

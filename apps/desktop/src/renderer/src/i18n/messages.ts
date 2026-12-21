@@ -1108,6 +1108,10 @@ const zhCN: MessageTree = {
       title: '对话导航',
       untitled: '（附件）'
     },
+    // 上下文透视面板（见 redesign/ContextButton.tsx 与 contextview/）
+    ctx: {
+      inspectTitle: '上下文透视'
+    },
     brandTag: '对话优先',
     newChat: '新建对话',
     draftTag: '[草稿]',
@@ -1132,6 +1136,7 @@ const zhCN: MessageTree = {
     expandList: '展开会话列表',
     tabRoster: '角色',
     tabTasks: '定时任务',
+    tabInsight: '洞察',
     addPersona: '添加角色',
     addByChat: '通过对话添加',
     addByChatPrompt: '我想创建一个新角色，请一步步引导我明确它的定位、性格与专长，最后用角色名片提交给我确认。',
@@ -2678,6 +2683,10 @@ const en: MessageTree = {
       title: 'Conversation index',
       untitled: '(attachment)'
     },
+    // 上下文透视面板（见 redesign/ContextButton.tsx 与 contextview/）
+    ctx: {
+      inspectTitle: 'Context inspector'
+    },
     brandTag: 'Chat-first',
     newChat: 'New chat',
     draftTag: '[Draft]',
@@ -2702,6 +2711,7 @@ const en: MessageTree = {
     expandList: 'Expand conversation list',
     tabRoster: 'Roster',
     tabTasks: 'Tasks',
+    tabInsight: 'Insights',
     addPersona: 'Add persona',
     addByChat: 'Add via chat',
     addByChatPrompt:

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BotsPane } from './BotsPane'
+import { InsightPane } from '../insight/InsightPane'
 // 关于页的应用图标：直接用安装包图标的源文件，图形只维护一份
 import './redesign.css'
 import type { Persona } from '../mock/extensions'
@@ -666,6 +667,10 @@ export function ChatFirstShell(): React.JSX.Element {
         {railTab === 'bots' ? (
           // 「机器人」tab：同定时任务，占满列表列 + 右侧内容（机器人列表 + 详情）。
           <BotsPane />
+        ) : railTab === 'insight' ? (
+          // 「洞察」tab（跨会话用量统计）：同机器人 / 定时任务，占满列表列 + 右侧内容的整页。
+          // 点会话卡片 → 打开那条会话（openThread 会切回消息 tab）。
+          <InsightPane onOpenThread={openThread} currentSessionId={currentSessionId} />
         ) : railTab === 'tasks' ? (
           // 「定时任务」tab：占满列表列 + 右侧内容的整块空间，作独立管理面（列表 + 每行操作）。
           // 与「消息 / 角色」正交——不渲染 Rail 列表列，故 Rail 的 tab 只会拿到 'chats' | 'roster'。

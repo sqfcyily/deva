@@ -1,0 +1,285 @@
+/* ── 思考随步骤的增添（2026-12-17 新增）─────────────────────────────────────────
+ * 版式照 timeline.css（同一套：标题行 + 控件排、左轴刻度、图体、柱 + 折线、轮次徽标、hover 读数、图例）。
+ * 独立类名前缀 .cv-tk：不复用 .cv-tl-*，避免以后改时间线时两边互相牵连。 */
+
+.cv-tk {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cv-tk-head:not(.cv-card-title) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.cv-tk-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-tk-sub {
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cv-tk-tools {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.cv-tk-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--bg-inset);
+}
+.cv-tk-btn {
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-tk-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.cv-tk-btn-on,
+.cv-tk-btn-on:hover {
+  background: var(--fg);
+  color: var(--bg-elevated);
+}
+/* 独立的开关按钮（不在 .cv-tk-grp 里）：浅底 + 描边，与其他控件的分段组区分开 */
+.cv-tk-toggle {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.cv-tk-toggle.cv-tk-btn-on {
+  border-color: transparent;
+}
+.cv-tk-empty {
+  font-size: 12px;
+  color: var(--fg-subtle);
+  padding: 14px 0;
+  text-align: center;
+}
+
+/* ── 图体 ── */
+.cv-tk-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  position: relative;
+}
+.cv-tk-axis {
+  position: relative;
+  flex: none;
+  height: 112px;
+  font-size: 10px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.cv-tk-axis span {
+  position: absolute;
+  right: 4px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.cv-tk-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.cv-tk-grid {
+  position: absolute;
+  inset: 0 0 auto 0;
+  pointer-events: none;
+}
+.cv-tk-grid i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px dashed var(--border);
+  opacity: 0.6;
+}
+.cv-tk-grid i:last-child {
+  border-top-style: solid;
+  opacity: 1;
+}
+.cv-tk-track {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+}
+.cv-tk-line {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.cv-tk-line polyline {
+  fill: none;
+  stroke: var(--cv-cat-reasoning);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.cv-tk-line circle {
+  fill: var(--bg-elevated);
+  stroke: var(--cv-cat-reasoning);
+  stroke-width: 1;
+}
+.cv-tk-bar {
+  position: relative;
+  height: 100%;
+  flex: none;
+  cursor: default;
+  transition: background-color 0.15s ease;
+}
+.cv-tk-bar-on {
+  background: var(--bg-hover);
+}
+.cv-tk-bar-turnstart::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.7;
+}
+.cv-tk-seg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 2px;
+  opacity: 0.85;
+}
+/* 柱顶的「×N 步」标签（2026-12-18：从柱内右下角挪到柱顶正上方）。
+ * bottom 由 JSX 按该柱高度给（bottom: h + 1px），这里只负责居中、字号与不吃鼠标事件。
+ * 字号 8px 与小写 × 挤在 14px 宽的柱子上方，不再压着柱子里的色段。 */
+.cv-tk-count {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: -0.2px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 轮次徽标（与时间线的 .cv-tl-turn 同款） */
+.cv-tk-turns {
+  display: flex;
+  gap: 0;
+  font-size: 10px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.cv-tk-turn {
+  flex: none;
+  text-align: center;
+  padding: 1px 0;
+  border-radius: 3px;
+  background: var(--bg-inset);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cv-tk-turn:nth-child(even) {
+  background: transparent;
+}
+
+/* hover 读数：绝对定位浮在图上方（与时间线一致，不占流内位置） */
+.cv-tk-tip {
+  position: absolute;
+  left: 50px;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  max-width: calc(100% - 60px);
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  font-size: 11px;
+  color: var(--fg-muted);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.cv-tk-tip b {
+  color: var(--fg);
+}
+.cv-tk-tip-time {
+  color: var(--fg-subtle);
+}
+.cv-tk-tip-note {
+  color: var(--fg-subtle);
+  font-style: italic;
+}
+
+/* 图例 */
+.cv-tk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.cv-tk-lc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.cv-tk-lc i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.cv-tk-lc-line .cv-tk-sw {
+  width: 14px;
+  height: 0;
+  border-top: 1.5px solid var(--cv-cat-reasoning);
+  border-radius: 0;
+  background: transparent;
+}
+.cv-tk-note {
+  flex: 1 1 100%;
+  color: var(--fg-subtle);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* 右轴（累计思考刻度）：与左轴同宽、紧贴图右侧对齐（mirror 左轴的样式）。 */
+.cv-tk-axis-r span {
+  right: auto;
+  left: 4px;
+}
+.cv-tk-axis-r {
+  text-align: left;
+}

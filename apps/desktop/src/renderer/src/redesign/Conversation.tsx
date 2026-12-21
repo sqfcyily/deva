@@ -46,6 +46,7 @@ import {
   MemberInlineFace,
   ConvMessage
 } from './ConvMessage'
+import { ContextButton } from './ContextButton'
 import { type SlashCommand, type ComposerPrefill, MemberProgressNotice, Composer } from './Composer'
 
 /** 距底 ≤ 此像素即视为「贴住底部」，留缓冲避免临界抖动。 */
@@ -837,6 +838,8 @@ export function Conversation({
             </button>
           </>
         )}
+        {/* 上下文透视（见 ContextButton.tsx）：所有视图共用，放最右、紧邻原生窗口控件。 */}
+        <ContextButton />
       </div>
 
       {/* 删除入口在聊天区右键唤起（见 onMsgsContextMenu）；选择态由右键菜单的「选择删除」开启。 */}

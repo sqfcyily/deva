@@ -541,7 +541,9 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
           const r = await compactWithStatus(turnId, sessionId, {
             session,
             model: resolveModelRef(session.model, model),
-            signal: controller.signal
+            signal: controller.signal,
+            // 手动 /compact：压缩记录里标 manual（面板按它区分自动与手动）。
+            scope: 'manual'
           })
           status = r.status
           message = r.message

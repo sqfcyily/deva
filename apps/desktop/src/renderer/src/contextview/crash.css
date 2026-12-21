@@ -1,0 +1,31 @@
+/* 面板错误边界的降级样式：出错时把原文显示出来，不再白屏。 */
+.cv-crash {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cv-crash-head {
+  font-weight: 600;
+  color: var(--danger);
+}
+.cv-crash-msg {
+  color: var(--fg);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  word-break: break-all;
+}
+.cv-crash-stack {
+  color: var(--fg-muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+.cv-crash-hint {
+  color: var(--fg-subtle);
+  font-size: 11px;
+}

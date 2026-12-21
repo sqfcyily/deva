@@ -1,0 +1,378 @@
+/* ── 时间线（派生自 dsh-context v0.92.0 timelineChart.css，Apache-2.0）───────────
+ * 已修改：--dsw-alias-* → Deva tokens；lc-* → cv-*；
+ * 2026-12-15 照 DSH 版式补：标题栏右侧控件排（自适应 / 总览 | 指标 ▾ | 步骤 轮次 | 全量 增量）、
+ * 右 Y 轴指标四分位、SVG 指标曲线、柱下轮次徽标行、轮次粒度下柱上的 ×N 步标签。 */
+
+.cv-tl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* 旧的分隔线只在没套卡片外壳时生效（套了 .cv-card 后由卡片边框承担分层）。 */
+.cv-tl:not(.cv-card) {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  margin-top: 4px;
+}
+.cv-tl-head:not(.cv-card-title) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.cv-tl-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cv-tl-sub {
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── 标题栏右侧的控件排（DSH 的 .lc-timeline-mods / -metric / -ctl）───────
+ * 整排推到最右；DSH 里这三组各占一个 span，视觉上一排连排、间隙 6px。 */
+.cv-tl-tools {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* 两个按钮一组的容器（DSH 的 .lc-gran）：浅底 + 1px 内距，当前态由 .cv-tl-btn-on 决定。
+ * 2026-12-16：原来这里也叫 .cv-tl-seg —— 与下面「柱子的色段」（position:absolute;left:0;right:0）
+ * 撞名，后一条把三个按钮组全拉成横贯卡片的绝对定位条、盖在柱图上，标题行整块不见了。
+ * 分组容器改名 .cv-tl-grp；柱子色段保留 .cv-tl-seg。 */
+.cv-tl-grp {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--bg-inset);
+}
+.cv-tl-btn {
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cv-tl-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.cv-tl-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* 当前态 = 黑底（DSH 用 button-primary-fill；Deva 用 --fg 反色，深浅主题都对）。 */
+.cv-tl-btn-on,
+.cv-tl-btn-on:hover {
+  background: var(--fg);
+  color: var(--bg-elevated);
+}
+/* 指标下拉（DSH 的 .lc-br-pick 同款外观，本图里紧凑一点）。 */
+.cv-tl-pick {
+  height: 22px;
+  min-width: 74px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cv-tl-pick:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cv-tl-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border);
+  margin: 0 2px;
+}
+.cv-tl-empty {
+  font-size: 12px;
+  color: var(--fg-subtle);
+  padding: 14px 0;
+  text-align: center;
+}
+
+/* ── 图体 ─────────────────────────────────────────────────── */
+.cv-tl-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  /* 悬停读数（.cv-tl-tip）改成绝对定位浮在这里的上方，不再占流内位置 ——
+     2026-12-17：它原来是流内的一块、还会 flex-wrap 折行，鼠标一移上去卡片高度就跳。 */
+  position: relative;
+}
+/* Y 轴两栏（左 = 提示词总量，右 = 指标）：5 个刻度绝对定位贴在图高上 */
+.cv-tl-axis {
+  position: relative;
+  flex: none;
+  height: 112px;
+  font-size: 10px;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  padding-right: 3px;
+  box-sizing: border-box;
+}
+.cv-tl-axis span {
+  position: absolute;
+  right: 3px;
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+/* 右轴（DSH 的 .lc-axis-r）：刻度靠左、文字左对齐 */
+.cv-tl-axis-r {
+  text-align: left;
+  padding-right: 0;
+  padding-left: 3px;
+}
+.cv-tl-axis-r span {
+  right: auto;
+  left: 3px;
+}
+.cv-tl-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* 四条虚线网格（0/25/50/75/100%）+ 底部实线零轴 */
+.cv-tl-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cv-tl-grid i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border);
+  opacity: 0.5;
+}
+.cv-tl-grid i:last-child {
+  opacity: 1;
+}
+/* 指标曲线层（DSH 的 .lc-duration）：贴着内容区、盖在柱子上、不吃鼠标事件。 */
+.cv-tl-curve {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: visible;
+}
+.cv-tl-curve polyline {
+  fill: none;
+  stroke: var(--info);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.9;
+}
+.cv-tl-curve circle {
+  fill: var(--info);
+  stroke: none;
+}
+/* 柱轨道：柱子从这里往上长 */
+.cv-tl-track {
+  display: flex;
+  align-items: flex-end;
+  position: relative;
+  min-width: 100%;
+  z-index: 0;
+}
+/* 总览模式：柱子等分铺满（宽度由 flex 决定），且不再有左右 pad */
+.cv-tl-track-fit {
+  min-width: 0;
+  width: 100%;
+}
+.cv-tl-bar {
+  position: relative;
+  height: 100%;
+  flex: none;
+  cursor: default;
+  transition: background-color 0.15s ease;
+}
+.cv-tl-bar-on {
+  background: var(--bg-hover);
+}
+/* 轮次起始：左侧加一条浅竖线，让「这一轮从哪开始」肉眼可辨 */
+.cv-tl-bar-turnstart::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+  opacity: 0.7;
+}
+/* 推算值的柱子：整体略淡，提示「七类构成不是实测」 */
+.cv-tl-bar-est {
+  opacity: 0.78;
+}
+.cv-tl-seg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-radius: 2px;
+}
+/* 压缩触发线：一条横贯的虚线（每根柱上都画一小段，拼起来就是一条参考线） */
+.cv-tl-compact {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--warning) 55%, transparent);
+  pointer-events: none;
+}
+/* 轮次粒度下柱顶的 ×N 步（DSH 的 stepCount 标签） */
+.cv-tl-steps {
+  position: absolute;
+  top: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── 轮次徽标行（DSH 的 .lc-turns）────────────────────────── */
+.cv-tl-turns {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  margin-top: 4px;
+  padding: 0;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+}
+.cv-tl-turns-fit {
+  width: 100%;
+  min-width: 0;
+  gap: 0;
+  padding: 0;
+}
+.cv-tl-turn {
+  flex: none;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 600;
+  color: var(--fg-subtle);
+  border-radius: 3px;
+  height: 14px;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--fg-subtle) 10%, transparent);
+}
+/* 相邻轮次交替加深一档，界线一眼可辨（DSH 的 TURN_FILLS 也是两档交替）。 */
+.cv-tl-turn:nth-child(even) {
+  background: color-mix(in srgb, var(--fg-subtle) 20%, transparent);
+}
+
+/* ── 悬停读数 + 图例 ──────────────────────────────────────── */
+.cv-tl-tip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 2px);
+  z-index: 8;
+  pointer-events: none;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  color: var(--fg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-variant-numeric: tabular-nums;
+}
+.cv-tl-tip b {
+  font-weight: 600;
+}
+.cv-tl-tip-note {
+  color: var(--fg-subtle);
+}
+.cv-tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.cv-tl-lc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cv-tl-lc i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  flex: none;
+}
+/* 图例里的「指标曲线」一项：画一小段蓝线而不是色块 */
+.cv-tl-lc .cv-tl-line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--info);
+}
+.cv-tl-lc-metric {
+  color: var(--fg-subtle);
+}
+
+/* 窄面板：控件排换行到下一行 */
+@media (max-width: 520px) {
+  .cv-tl-tools {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+/* 时间线悬停读数里的时间戳（2026-12-17）。 */
+.cv-tl-tip-time {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 压缩标记（2026-12-17 加）：跨过压缩的那根柱顶上打一个 ⏶。
+ * 压缩会把 input 砍掉几十万 token，图上是一根断崖；没有标记时用户会以为「净变化 −366.3k」算错了。 */
+.cv-tl-compactmark {
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--cv-aux-amber, #d97706);
+  pointer-events: none;
+}
+.cv-tl-tip-compact {
+  color: var(--cv-aux-amber, #d97706);
+  font-size: 11px;
+}
