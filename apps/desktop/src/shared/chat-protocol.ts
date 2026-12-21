@@ -319,6 +319,11 @@ export type DisplayBlock =
    * 一轮进行中压缩：steps 有值，是这一轮执行步骤里的一个节点（「此前 N 步已压缩为摘要」）。
    */
   | { kind: 'compaction'; summary: string; steps?: number; first?: boolean }
+  /**
+   * 清空上下文分隔线（不删消息，只在边界画一条线）。`count` = 该标记之前的消息条数
+   * （界面文案「之上 N 条不再发给模型」用它；也是「从此分支」的 `at`）。见 chat:clear-context。
+   */
+  | { kind: 'cleared'; count: number }
   /** 请求失败红框：由 StoredNotice 边车还原（原样展示错误文案）。 */
   | { kind: 'error'; message: string }
   /** 角色名片：propose_agent 的提议。status 终态（accepted/rejected）由 StoredSession.proposals 边车持久化。 */

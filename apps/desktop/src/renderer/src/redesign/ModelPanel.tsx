@@ -17,6 +17,7 @@ import { findActive, useModels } from '../store/models'
 import { useI18n } from '../i18n/i18n'
 import { ContextRing } from './ContextRing'
 import { ContextSizePicker } from './ContextSizePicker'
+import { ClearContextButton } from './ClearContextButton'
 import { EffortPicker } from './EffortPicker'
 import { ModelMenu, type ModelGroup } from './ModelMenu'
 import { useContextUsage } from './context-usage'
@@ -73,6 +74,7 @@ export function ModelPanel(): React.JSX.Element {
       {hasUsage && active && usage && (
         <ContextRing usage={usage} open={open === 'context'} onToggle={() => toggle('context')}>
           <ContextSizePicker provider={active.provider} model={active.model} />
+          <ClearContextButton />
         </ContextRing>
       )}
       <div className="model-pick">

@@ -252,7 +252,10 @@ const zhCN: MessageTree = {
       partsNote: '分项为估算',
       sizeName: '上下文大小',
       size: '{n} 上下文',
-      sizeDefault: '{n} 上下文 · 默认'
+      sizeDefault: '{n} 上下文 · 默认',
+      clearContext: '清空上下文',
+      clearBusy: '回合进行中，先停止本轮再清空',
+      clearConfirm: '清空后模型看不到这之前的任何内容，就像新开的对话。旧消息不会被删除，仍可在对话里往回看，也可以从清空处分出新的对话继续之前的会话。'
     },
     empty: '有什么可以帮你？',
     emptyHint: '描述任务，Deva 会读写项目文件、按需请求授权来完成。',
@@ -274,6 +277,9 @@ const zhCN: MessageTree = {
         '服务商返回该模型的实际上下文上限约为 {n}，此后将按此判断何时压缩。可在「设置 › 模型」中调整该模型的上下文窗口。',
       outputLimitRejected: '服务商不接受所设的最大输出长度，已按 {n} 重发。可在「设置 › 模型」中调整。',
       restored: '已将代码回滚到较早的检查点，对话保留；下一条消息会告知模型这些文件已恢复。',
+      cleared: '已清空上下文 · 以上 {n} 条不再发给模型',
+      clearedUndo: '撤销清空',
+      clearedBranch: '从此处分支',
       aborted: '已停止本轮回复，以上为停止前已产出的内容。',
       stepLimit: '本次运行已达到步数上限（{n} 步），已停止调用工具并给出总结，任务可能未完成。',
       repeated: '同一工具以相同参数连续调用 {n} 次且结果没有变化，已停止调用工具并给出总结。',
@@ -849,6 +855,8 @@ const zhCN: MessageTree = {
     chatFontMd: '标准',
     chatFontLg: '大',
     chatFontXl: '特大',
+    carryThinking: '轮次内保留思考',
+    carryThinkingHint: '开：本轮次内每步的思考回传给模型，换轮次（或上一轮正常答完）就丢弃；关：不回传（默认）。',
     closeToTray: '关闭窗口时驻留托盘',
     models: '模型',
     about: '关于',
@@ -1817,7 +1825,11 @@ const en: MessageTree = {
       partsNote: 'Breakdown is estimated',
       sizeName: 'Context size',
       size: '{n} context',
-      sizeDefault: '{n} context · Default'
+      sizeDefault: '{n} context · Default',
+      clearContext: 'Clear context',
+      clearBusy: 'The model is responding — stop the turn first',
+      clearConfirm:
+        'After clearing, the model sees none of the content above this point — just like a brand-new chat. No messages are deleted: you can still scroll back through them, and branch off from the clear point to continue the earlier conversation.'
     },
     empty: 'How can I help?',
     emptyHint: 'Describe a task; Deva reads and writes project files, asking permission as needed.',
@@ -1843,6 +1855,9 @@ const en: MessageTree = {
         'The provider rejected the configured max output length; retried with {n}. You can adjust it under Settings › Models.',
       restored:
         'Code was rolled back to an earlier checkpoint; the conversation is kept. Your next message will tell the model which files were restored.',
+      cleared: 'Context cleared · {n} msgs above are no longer sent to the model',
+      clearedUndo: 'Undo clear',
+      clearedBranch: 'Branch from here',
       aborted: 'Response stopped. Everything above was produced before stopping.',
       stepLimit:
         'This run reached the step limit ({n} steps). Tool calls stopped and a summary was given; the task may be unfinished.',
@@ -2405,6 +2420,8 @@ const en: MessageTree = {
     chatFontMd: 'Default',
     chatFontLg: 'Large',
     chatFontXl: 'Extra large',
+    carryThinking: 'Keep reasoning within a lap',
+    carryThinkingHint: 'On: reasoning is fed back to the model within the same lap and dropped once the lap ends. Off: never sent back (default).',
     closeToTray: 'Keep in tray when window closes',
     models: 'Models',
     about: 'About',
