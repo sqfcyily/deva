@@ -128,7 +128,8 @@ export interface GenerateRequest {
    * 思考参数（已按模型能力表收敛、映射好，见 shared/effort.ts 的 effortRequest）。
    * 缺省 = 不发任何思考 / 推理参数，请求体与改造前逐字节一致。适配器按 format 放进各家字段：
    * standard → Anthropic adaptive thinking + output_config.effort / OpenAI Chat reasoning_effort /
-   * Responses reasoning.effort；deepseek / zai / qwen（仅 OpenAI Chat）→ 各家私有开关 + 可选 reasoning_effort；
+   * Responses reasoning.effort；deepseek / zai / qwen（仅 OpenAI Chat）→ 各家私有开关 + 可选 reasoning_effort
+   * 或 thinking_budget（通义按预算调档的型号，与 reasoning_effort 互斥）；
    * compat（仅 Anthropic，国产兼容端点）→ output_config.effort + 必要时 thinking.type。
    */
   effort?: EffortRequest
@@ -289,11 +290,14 @@ export function isOutputLimitRejection(status: number, body: string): boolean {
 }
 
 /**
- * 请求被拒是否因为思考等级参数（reasoning_effort / output_config.effort / adaptive thinking 等）不被该模型
- * 或网关接受。只在请求确实带了这些参数时才作此判定（effortSent），否则同样字眼的 400 照常归类。
+ * 请求被拒是否因为思考等级参数（reasoning_effort / thinking_budget / output_config.effort / adaptive thinking 等）
+ * 不被该模型或网关接受。只在请求确实带了这些参数时才作此判定（effortSent），否则同样字眼的 400 照常归类。
  */
 function isEffortRejection(status: number, body: string): boolean {
-  return status === 400 && /reasoning_effort|reasoning|effort|output_config|thinking|adaptive/i.test(body)
+  return (
+    status === 400 &&
+    /reasoning_effort|reasoning|effort|output_config|thinking|adaptive|budget/i.test(body)
+  )
 }
 
 /**

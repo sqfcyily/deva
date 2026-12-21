@@ -12,8 +12,43 @@ test('Electron 会话分叉', { timeout: 100_000 }, async (t) => {
   await checkHistory(t, ui)
   await checkStream(t, ui)
   await checkNavigation(t, ui)
+  await checkClearContext(t, ui)
   await checkPersistence(t, ui)
 })
+
+async function checkClearContext(t, ui) {
+  const { chat, prepare, read } = ui
+  await t.test('清空分支与来源相互隔离，且清空后不能撤销回滚复活历史', async () => {
+    const sourceBefore = read('design')
+    const createBranch = async () => {
+      const prepared = await prepare('design')
+      assert(prepared.ok)
+      const result = await chat('forkSession', prepared.request)
+      assert(result.ok)
+      return result.sessionId
+    }
+
+    const clearedBranch = await createBranch()
+    assert(await chat('clearContext', clearedBranch, null))
+    assert.deepEqual(read('design'), sourceBefore)
+    assert.equal(read(clearedBranch).branchParentId, 'design')
+    assert.deepEqual(read(clearedBranch).messages, [])
+
+    const undoBranch = await createBranch()
+    const rewound = await chat('rewindApply', { sessionId: undoBranch, turn: 1, mode: 'conversation' })
+    assert(rewound.ok)
+    assert(await chat('clearContext', undoBranch, null))
+    assert.deepEqual(read(undoBranch).messages, [])
+    assert.deepEqual(await chat('rewindUndo', undoBranch), { ok: false, error: 'no-undo' })
+    assert.deepEqual(read('design'), sourceBefore)
+
+    const survivingBranch = await createBranch()
+    const branchBeforeClear = read(survivingBranch)
+    assert(await chat('clearContext', 'design', null))
+    assert.deepEqual(read(survivingBranch), branchBeforeClear)
+    assert.deepEqual(read('design').messages, [])
+  })
+}
 
 async function openDesktop(t) {
   const env = await fixture(process.env.DEVA_TEST_EXE)
@@ -251,14 +286,14 @@ async function checkPersistence(t, ui) {
 
   await t.test('索引写入受阻，列表和来源不变', async () => {
     const count = (await chat('listSessions', null)).length
-    const before = read('design')
+    const before = read('cards')
     const beforeIndex = read('_index')
     fs.mkdirSync(join(env.chats, '_index.json.tmp'))
-    const target = await prepare('design')
+    const target = await prepare('cards')
     const failed = await chat('forkSession', target.request)
     assert.equal(failed.reason, 'save-failed')
     assert.equal((await chat('listSessions', null)).length, count)
-    assert.deepEqual(read('design'), before)
+    assert.deepEqual(read('cards'), before)
     assert.deepEqual(read('_index'), beforeIndex)
     assert.deepEqual(errors, [])
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
