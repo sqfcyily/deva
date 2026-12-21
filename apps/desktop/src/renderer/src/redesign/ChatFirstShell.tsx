@@ -28,9 +28,11 @@ import {
 } from './resizable'
 import { clipName, IS_MAC, DEFAULT_PERSONA_ID, fill } from './shell-common'
 import { type MemberEntry, memberPersona } from './MemberBar'
-import { type RailTab, IconRail, Rail, QuickStart, RosterEmpty } from './Rail'
+import { type RailTab, IconRail, Rail, historyFilters, QuickStart, RosterEmpty } from './Rail'
 import { TasksPane, TaskFormModal } from './TasksPane'
 import { LiveConversation } from './Conversation'
+import { ChatHistorySearch } from './ChatHistorySearch'
+import { useHistorySearch } from './useHistorySearch'
 import { type SlashCommand, type ComposerPrefill, restoreToComposer } from './Composer'
 import { type EditorState, ProfileView, PersonaEditor } from './ProfileView'
 import { type SettingsInit, Settings } from './SettingsPane'
@@ -443,6 +445,11 @@ export function ChatFirstShell(): React.JSX.Element {
   // 绑定任务的操作（标题栏闹钟列表、任务对话标题栏）：立即运行（同管理页的提示）、暂停 / 继续、编辑（同管理页的表单）。
   const [editTaskId, setEditTaskId] = useState<string | null>(null)
   const editTask = useMemo(() => tasks.find((x) => x.id === editTaskId) ?? null, [tasks, editTaskId])
+  const history = useHistorySearch({
+    currentSessionId, openThread, railFilters: historyFilters,
+    canFind: railTab === 'chats' && !noThreads && !memberOf && !taskOf && !currentSessionId.startsWith('task-'),
+    blocked: !!(editor || settingsOpen || editTask)
+  })
   const runBoundTask = (task: TaskRecord): void => {
     void (async () => {
       const res = await runTaskNow(task.id)
@@ -694,6 +701,7 @@ export function ChatFirstShell(): React.JSX.Element {
               onUnarchiveThread={(id) => setArchived(id, false)}
               onDeleteThread={deleteThread}
               onClearThreadContext={clearThreadContext}
+              onSearchMessages={history.openFromRail}
               onDeletePersona={deletePersona}
               onReorderPersonas={reorderPersonas}
               boundTasks={boundTasks}
@@ -737,6 +745,8 @@ export function ChatFirstShell(): React.JSX.Element {
                 onOpenAutotask={openAutotask}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 onClearContext={clearCurrentContext}
+                searchTarget={history.target}
+                onSearchTargetResolved={history.onResolved}
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}
                 onUnarchive={() => setArchived(currentSessionId, false)}
                 attention={sessionStates[currentSessionId]?.attention ?? false}
@@ -790,6 +800,7 @@ export function ChatFirstShell(): React.JSX.Element {
 
       {editor && <PersonaEditor initial={editor} onClose={() => setEditor(null)} />}
       {settingsOpen && <Settings initial={settingsInit} onClose={() => setSettingsOpen(false)} />}
+      <ChatHistorySearch {...history.panel} sessions={sessions} personas={personas} />
       {/* 从任务对话标题栏「编辑任务」打开的表单（同管理页）。不显示运行方式：这里是从某个对话进来的，改到别的对话后
           「返回」就会回到那个对话；运行方式到定时任务页里改。 */}
       {editTask && (
