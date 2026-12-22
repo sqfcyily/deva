@@ -640,6 +640,15 @@ const api = {
     /** 在系统文件管理器中打开目录（仅限受信根内的目录，文件一律拒绝） */
     revealFolder: (path: string): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke('fs:reveal-folder', path),
+    /** 解析输出内容中文件链接的本机绝对路径（展开 ~，相对路径按对话工作区解析） */
+    resolveLinkPath: (path: string, sessionId?: string): Promise<string | null> =>
+      ipcRenderer.invoke('fs:resolve-link-path', path, sessionId),
+    /** 在文件资源管理器中打开/定位文件链接（目录按 mode 打开或定位，文件始终定位选中、不执行） */
+    openLinkPath: (
+      path: string,
+      opts?: { sessionId?: string; mode?: 'open' | 'reveal' }
+    ): Promise<{ ok: boolean; path?: string; notFound?: boolean }> =>
+      ipcRenderer.invoke('fs:open-link-path', path, opts),
     readDir: (path: string): Promise<DirEntry[]> => ipcRenderer.invoke('fs:read-dir', path),
     readFile: (path: string): Promise<ReadFileResult> => ipcRenderer.invoke('fs:read-file', path),
     writeFile: (path: string, content: string): Promise<{ ok: true }> =>
