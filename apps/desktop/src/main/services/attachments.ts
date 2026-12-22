@@ -270,11 +270,18 @@ export function registerAttachmentsIpc(getWindow: () => BrowserWindow | null): v
   })
 }
 
+/** 附件体积的人话写法（note / 给模型的说明里用）。 */
+function formatSize(bytes: number): string {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
 /**
  * 把一个「已授权」的附件读成归一化内容块。
  * - 图片 → ImagePart（base64）
  * - PDF → Anthropic（document 块）与 OpenAI Responses（input_file）可原生读取，给 DocumentPart；
- *   仅 OpenAI Chat Completions 无 PDF 通道，跳过并回一条说明
+ *   仅 OpenAI Chat Completions 无 PDF 通道，改把绝对路径交给模型（同读不进消息的文件，见 allowedFiles）
  * - 文本/代码 → 带前缀标记的 TextPart（注入正文）
  * 未授权 / 超限 / 读取失败 → 返回 note（不产出内容块）。
  */
@@ -298,16 +305,12 @@ export async function buildAttachmentPart(
   if (allowedFiles.has(abs)) {
     const st = await fs.stat(abs).catch(() => null)
     if (!st?.isFile()) return { note: `文件已不存在：${name}` }
-    const size =
-      st.size < 1024 * 1024
-        ? `${Math.max(1, Math.round(st.size / 1024))} KB`
-        : `${(st.size / 1024 / 1024).toFixed(1)} MB`
     return {
       part: {
         type: 'text',
         text:
           `${ATTACH_PATH_PREFIX}${abs}\n` +
-          `（用户附上了这个文件（${size}），内容没有直接放进消息；需要时按上面的绝对路径读取：.docx / .xlsx / .pptx 用 read_file 可读出文字，其他格式视情况用命令或技能处理）`
+          `（用户附上了这个文件（${formatSize(st.size)}），内容没有直接放进消息；需要时按上面的绝对路径读取：.docx / .xlsx / .pptx 用 read_file 可读出文字，其他格式视情况用命令或技能处理）`
       }
     }
   }
@@ -328,8 +331,22 @@ export async function buildAttachmentPart(
     }
     if (kind === 'document') {
       // 仅 OpenAI Chat Completions 无 PDF 通道；Anthropic 与 OpenAI Responses 均可原生读取。
-      if (adapter === 'openai')
-        return { note: `PDF「${name}」需使用 Anthropic 或 OpenAI Responses 协议的模型才能读取，本次已跳过` }
+      // 读不到的协议退一步交路径：只回一句「已跳过」模型既没内容也没路径，会顺着语境编造内容。
+      if (adapter === 'openai') {
+        const st = await fs.stat(abs).catch(() => null)
+        if (!st?.isFile()) return { note: `文件已不存在：${name}` }
+        return {
+          part: {
+            type: 'text',
+            text:
+              `${ATTACH_PATH_PREFIX}${abs}\n` +
+              `（用户附上了这个 PDF（${formatSize(st.size)}）。当前模型的协议不支持原生 PDF 输入，内容没有随消息发过来，` +
+              `需要时按上面的绝对路径自己读：文本层可用 pdftotext 或 pypdf 抽取；抽不出文字的是扫描件，` +
+              `可用 pypdf 抽出页内图片或 pypdfium2 渲染成 PNG，再用 read_file 看图）`
+          },
+          note: `PDF「${name}」未原生解析，已把文件路径交给助手自行读取`
+        }
+      }
       const buf = await fs.readFile(abs)
       if (buf.length > MAX_PDF) return { note: `PDF 过大已忽略：${name}` }
       return {
