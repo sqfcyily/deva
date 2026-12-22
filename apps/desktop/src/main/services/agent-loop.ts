@@ -541,7 +541,7 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
         maxTokens: stepBudget,
         effort: stepEffort?.req,
         // 工具循环每步都要把 system + tools + 全量历史整个重发一遍，是提示缓存最典型的受益者
-        // （Anthropic 才需显式断点；OpenAI/DeepSeek 自动命中，此开关对它们无作用）。
+        // （Anthropic 打显式断点；OpenAI Responses 附带稳定 prompt_cache_key / session_id；OpenAI Chat/DeepSeek 自动命中）。
         // 子智能体同样走这里：其 system/tools 与主轮不同，自成一套缓存条目，各缓各的。
         cache: true
       }

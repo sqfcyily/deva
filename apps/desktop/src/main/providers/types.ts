@@ -112,10 +112,11 @@ export interface GenerateRequest {
   temperature?: number
   signal?: AbortSignal
   /**
-   * 是否给本次请求打**提示缓存断点**。目前只有 Anthropic 协议支持显式断点；
-   * OpenAI / DeepSeek 是服务端自动前缀缓存，无需请求参数，此开关对其无作用也无副作用。
+   * 是否给本次请求启用**提示缓存**。Anthropic 会打显式断点；OpenAI Responses 会按 sessionId 发送稳定的
+   * `prompt_cache_key`（及 `session_id` 请求头）固定缓存分片与上游粘性路由；OpenAI Chat / DeepSeek 为
+   * 服务端自动前缀缓存。
    * **只有「带着同一前缀反复重发」的场景才该开**：Agent 循环每步都重发全量历史，正是典型；
-   * 一次性调用（压缩摘要、生成提交信息）打了断点只会白付 1.25 倍缓存写入费，故默认关闭。
+   * 一次性调用（压缩摘要、生成提交信息）打开只会白付缓存写入费或污染缓存键，故默认关闭。
    */
   cache?: boolean
   /**
