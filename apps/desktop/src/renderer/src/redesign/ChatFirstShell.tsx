@@ -737,6 +737,7 @@ export function ChatFirstShell(): React.JSX.Element {
                 onOpenAutotask={openAutotask}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 onClearContext={clearCurrentContext}
+                onOpenThread={openThread}
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}
                 onUnarchive={() => setArchived(currentSessionId, false)}
                 attention={sessionStates[currentSessionId]?.attention ?? false}

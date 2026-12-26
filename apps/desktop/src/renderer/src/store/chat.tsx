@@ -259,6 +259,7 @@ export interface SessionMeta {
   members?: MemberMeta[]
   /** 成员会话所属的主对话 id（只出现在 store 内部的全部会话里，对外的 sessions 不含成员会话）。 */
   parentId?: string
+  branchParentId?: string
 }
 
 /** send 接受的附件（路径给主进程读取，名称/类型用于本地乐观气泡）。 */

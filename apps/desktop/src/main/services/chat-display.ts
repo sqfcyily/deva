@@ -142,7 +142,8 @@ export function toDisplayMessages(
   background: Record<string, 'running' | 'ok' | 'error'> = {},
   durations: Record<string, number> = {},
   /** messages[0] 在整份对话记录里的下标：只转换末尾几条时（如 emitTurnStart）图片的 ref 仍指向记录里的真实位置。 */
-  indexBase = 0
+  indexBase = 0,
+  session?: Pick<StoredSession, 'id' | 'forkedCards'>
 ): DisplayMessage[] {
   const out: DisplayMessage[] = []
   /** 正在处理的消息在整份对话记录里的下标（图片附件的 ref 用）。 */
@@ -220,7 +221,16 @@ export function toDisplayMessages(
               status: 'ok',
               summary: USAGE_SUMMARY
             })
-          else if (kind === 'propose_agent')
+          else if (
+            session?.forkedCards?.includes(p.id) &&
+            ((kind === 'propose_agent' && !proposals[p.id]) || (kind === 'create_task' && !autotasks[p.id]))
+          ) {
+            const title = kind === 'propose_agent' ? normalizeAgentDraft(p.input).name : normalizeAutotaskDraft(p.input).title
+            blocks.push({
+              kind: 'text',
+              text: isEn() ? `Proposal in the original conversation (read-only): ${title}` : `来源会话中的提案（只读）：${title}`
+            })
+          } else if (kind === 'propose_agent')
             blocks.push({
               kind: 'agentcard',
               id: p.id,
@@ -363,7 +373,7 @@ export function toDisplayMessages(
           b.status = p.isError && !gatedIds.has(b.id) ? 'error' : 'ok'
           // 后台子智能体：这条结果只是「已在后台启动」，Task 卡的真实状态看运行表与 background 边车。
           const bg = background[b.id]
-          if (backgroundSubagents.has(b.id)) b.status = 'running'
+          if (session && backgroundSubagents.get(b.id)?.sessionId === session.id) b.status = 'running'
           else if (bg === 'running') {
             // 边车停在 running 却已不在运行：派出后应用退出过（或回滚撤销复活了被中止的那次派发），它没能跑完。
             b.status = 'error'
@@ -464,6 +474,8 @@ export function displayOf(s: StoredSession): DisplayMessage[] {
     s.todos ?? [],
     (to) => getSubagentMeta(s.id, to),
     s.background ?? {},
-    s.durations ?? {}
+    s.durations ?? {},
+    0,
+    s
   )
 }
