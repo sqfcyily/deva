@@ -14,6 +14,7 @@ import { unzipSync } from 'fflate'
 import { getConfig, getDevaHome, setConfig } from './config'
 import { allowsPersona, getRoles, setRoles } from './ext-roles'
 import { fmArray, fmMap, fmScalar, fmString, parseFrontmatter } from './frontmatter'
+import { enabledPersonaSkillSummaries, loadPersonaSkillByName } from './persona-skills'
 
 /**
  * 技能（Skills）服务：发现 / 解析 / 读写 `~/.deva/skills/<id>/SKILL.md`（全局，与项目无关）。
@@ -488,14 +489,16 @@ function usableBy(s: SkillRecord, personaId: string, hasTool?: (name: string) =>
   return !need || !hasTool || hasTool(need)
 }
 
-/** 该角色可用技能的 name+description 摘要，随消息下发给模型（渐进式披露的便宜清单）。hasTool 见 usableBy。 */
+/** 该角色可用技能的 name+description 摘要，随消息下发给模型（渐进式披露的便宜清单）。专属技能优先于全局技能。 */
 export function enabledSkillSummaries(
   personaId: string,
   hasTool?: (name: string) => boolean
 ): { name: string; description: string }[] {
-  return listSkills()
+  const exclusive = enabledPersonaSkillSummaries(personaId)
+  const global = listSkills()
     .filter((s) => usableBy(s, personaId, hasTool))
     .map((s) => ({ name: s.name, description: s.description }))
+  return [...exclusive, ...global]
 }
 
 /** 是否存在已启用技能（决定是否向模型提供 skill 工具）。 */
@@ -516,6 +519,9 @@ export function loadSkillInstructionsByName(
 ): { name: string; instructions: string; allowedTools: string[]; dir?: string } | null {
   const wanted = name.trim().toLowerCase()
   if (!wanted) return null
+  // 优先匹配该角色的专属技能（独立于全局技能，仅该角色可读）
+  const exclusive = loadPersonaSkillByName(personaId, wanted)
+  if (exclusive) return exclusive
   for (const s of listSkills()) {
     if (!usableBy(s, personaId, hasTool)) continue
     if (s.name.toLowerCase() === wanted || s.id.toLowerCase() === wanted) {
