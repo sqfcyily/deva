@@ -47,6 +47,7 @@ import {
   registerBrowserIpc,
   setMainWindowGetter
 } from './services/browser'
+import { isSafeExternalUrl } from '../shared/file-link'
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -247,9 +248,9 @@ function createWindow(): void {
     }
   })
 
-  // 外链一律走系统浏览器，且拦截应用内导航
+  // 外链一律走系统浏览器，且拦截应用内导航（仅放行安全外部协议，非外链不交 shell.openExternal）
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    if (isSafeExternalUrl(details.url)) void shell.openExternal(details.url)
     return { action: 'deny' }
   })
 

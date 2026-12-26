@@ -702,7 +702,14 @@ const zhCN: MessageTree = {
       memberSkipped: '不限',
       memberDone: '负责的文件夹：'
     },
-    md: { copy: '复制', copied: '已复制' }
+    md: {
+      copy: '复制',
+      copied: '已复制',
+      copyFilePath: '复制文件路径',
+      showInFolder: '在文件夹显示',
+      fileNotFound: '文件或文件夹不存在',
+      openFailed: '无法在文件管理器中打开'
+    }
   },
   bots: {
     title: '手机',
@@ -2255,7 +2262,14 @@ const en: MessageTree = {
       memberSkipped: 'Any',
       memberDone: 'Folder: '
     },
-    md: { copy: 'Copy', copied: 'Copied' }
+    md: {
+      copy: 'Copy',
+      copied: 'Copied',
+      copyFilePath: 'Copy file path',
+      showInFolder: 'Show in folder',
+      fileNotFound: 'File or folder does not exist',
+      openFailed: 'Could not open in file manager'
+    }
   },
   bots: {
     title: 'Phone',
