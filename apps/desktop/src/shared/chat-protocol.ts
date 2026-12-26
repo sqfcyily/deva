@@ -254,6 +254,36 @@ export interface ChatSetArchivedRequest {
   archived: boolean
 }
 
+/** 全局搜索只扫描侧栏筛选出的已保存会话；当前对话直接查渲染层的展示消息。 */
+export interface ChatSearchRequest {
+  requestId: string
+  query: string
+  sessionIds: string[]
+  includeArchived: boolean
+}
+
+export interface ChatSearchHit {
+  sessionId: string
+  title: string
+  archived?: boolean
+  role: 'user' | 'assistant' | 'insert' | 'title'
+  /** 0 基轮次（通知占位）和本轮同类文本的序号，不能直接用磁盘消息下标跳转。 */
+  turn: number
+  block: number
+  offset: number
+  fingerprint: string
+  snippet: string
+  matchStart: number
+  matchLength: number
+}
+
+export interface ChatSearchBatch {
+  requestId: string
+  hits: ChatSearchHit[]
+  incomplete: number
+  status: 'searching' | 'more' | 'done' | 'error'
+}
+
 /**
  * 手机等别的设备对对话做的改动，主进程转给渲染层同步（chat:remote-change）：
  * read = 已在别处看过（清掉未读红点）；deleted / archived = 已删除 / 归档（正开着就离开）；

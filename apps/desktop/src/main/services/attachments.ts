@@ -1,3 +1,4 @@
+import { ATTACH_TEXT_PREFIX, ATTACH_FOLDER_PREFIX, ATTACH_PATH_PREFIX } from '../../shared/attachment-markers'
 import { dialog, ipcMain, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -30,14 +31,7 @@ export interface PickedAttachment {
   reason?: string
 }
 
-/** 文本类附件注入模型时的前缀标记（供历史重建识别为「附件」而非提问正文）。 */
-export const ATTACH_TEXT_PREFIX = '[附件文件] '
-
-/** 文件夹附件注入模型时的前缀标记：其后是绝对路径（首行），供历史重建识别为「文件夹」。 */
-export const ATTACH_FOLDER_PREFIX = '[附件文件夹] '
-
-/** 只给位置的文件附件注入模型时的前缀标记：其后是绝对路径（首行），供历史重建识别为「文件」。 */
-export const ATTACH_PATH_PREFIX = '[附件文件路径] '
+export { ATTACH_TEXT_PREFIX, ATTACH_FOLDER_PREFIX, ATTACH_PATH_PREFIX } from '../../shared/attachment-markers'
 
 /** 只发了附件、没写字时代填的提问正文（模型需要一句话；手机端不把它当用户的话显示）。 */
 export const ATTACHMENTS_ONLY_QUESTION = '请理解并处理上述附件。'

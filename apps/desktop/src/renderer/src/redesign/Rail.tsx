@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Cog,
   Eraser,
+  FileSearch,
   Folder,
   FolderMinus,
   Globe,
@@ -50,6 +51,7 @@ import {
 import { type CtxEntry, ContextMenu } from './ContextMenu'
 import { ThreadSelectBar, useThreadBatch, useThreadSelect } from './ThreadSelect'
 import { memberPersona } from './MemberBar'
+import type { SearchFilters } from './useHistorySearch'
 import { useDraftPreview } from './Composer'
 
 /**
@@ -208,6 +210,14 @@ const railSearchMemo: { query: Record<'chats' | 'roster', string>; filters: Conv
   filters: []
 }
 
+/** 快捷键也继承侧栏的实时筛选；面板内移除筛选不会改动侧栏。 */
+export function historyFilters(): SearchFilters {
+  return {
+    personaIds: railSearchMemo.filters.filter((f) => f.kind === 'role').map((f) => f.value),
+    focusRoots: railSearchMemo.filters.filter((f) => f.kind === 'folder').map((f) => f.value)
+  }
+}
+
 export function Rail({
   tab,
   sessions,
@@ -226,6 +236,7 @@ export function Rail({
   onUnarchiveThread,
   onDeleteThread,
   onClearThreadContext,
+  onSearchMessages,
   onDeletePersona,
   onReorderPersonas,
   boundTasks,
@@ -256,6 +267,7 @@ export function Rail({
   onDeleteThread: (id: string, title: string) => void
   /** 全部清除：清空这条对话的全部上下文（对话本身留着，名字回到自动标题）。 */
   onClearThreadContext: (id: string, title: string) => void
+  onSearchMessages: (filters: SearchFilters, query: string) => void
   onDeletePersona: (id: string, name: string) => void
   onReorderPersonas: (ids: string[]) => void
   /** 绑定在各主对话上的定时任务（主对话行上打闹钟徽标）。 */
@@ -626,6 +638,17 @@ export function Rail({
               }
               aria-label={t('cf.search')}
             />
+            {tab === 'chats' && !archiveView && (
+              <button
+                type="button"
+                className="cf-search__messages"
+                title={t('cf.historySearch')}
+                aria-label={t('cf.historySearch')}
+                onClick={() => onSearchMessages({ personaIds: roleIds, focusRoots: folderKeys }, query)}
+              >
+                <FileSearch size={14} />
+              </button>
+            )}
             {(query || filters.length > 0) && (
               <button
                 className="cf-search__clear"

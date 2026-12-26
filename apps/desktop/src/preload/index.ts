@@ -12,6 +12,8 @@ import type {
   ChatInsertResult,
   TakenInserts,
   ChatCompactRequest,
+  ChatSearchRequest,
+  ChatSearchBatch,
   ChatCreateSessionRequest,
   ChatSetModelRequest,
   ChatSetEffortRequest,
@@ -46,6 +48,8 @@ export type {
   ChatInsertResult,
   TakenInserts,
   ChatCompactRequest,
+  ChatSearchRequest,
+  ChatSearchBatch,
   ChatCreateSessionRequest,
   ChatSetModelRequest,
   ChatSetEffortRequest,
@@ -840,6 +844,19 @@ const api = {
     /** 对话记录里的图片附件（ref 见 AttachmentChip）：缩略图，full 为 true 时取原图（data URI）；对不上为 null */
     attachmentImage: (sessionId: string, ref: string, full = false): Promise<string | null> =>
       ipcRenderer.invoke('chat:attachment-image', sessionId, ref, full),
+    /** 历史消息搜索：只读查找标题与可见正文，查询词不落盘。 */
+    search: (request: ChatSearchRequest, receive: (batch: ChatSearchBatch) => void): (() => void) => {
+      const listener = (_: Electron.IpcRendererEvent, batch: ChatSearchBatch): void => {
+        if (batch.requestId === request.requestId) receive(batch)
+      }
+      ipcRenderer.on('chat:search-batch', listener)
+      ipcRenderer.send('chat:search', request)
+      return () => {
+        ipcRenderer.removeListener('chat:search-batch', listener)
+        ipcRenderer.send('chat:search-cancel', request.requestId)
+      }
+    },
+    moreSearch: (requestId: string): void => ipcRenderer.send('chat:search-more', requestId),
     /** 载入历史 + 进行中回合的 turnId（同一时刻取出，用于接上别处发起、仍在跑的一轮） */
     /** 接上某会话：历史 + 进行中的回合（turnId 与开始时刻 startedAt，空闲时都为 null）。 */
     attachSession: (

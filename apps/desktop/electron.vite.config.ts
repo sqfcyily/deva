@@ -8,9 +8,9 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
     build: {
       rollupOptions: {
-        // 两个主进程入口：常规 main 与运行 node-pty 的 Utility Process 宿主。
-        // 分别产出 out/main/index.js 与 out/main/pty-host.js（均 CJS、externalize 依赖）。
+        // 主进程、终端宿主和只读历史搜索线程分别打包。
         input: {
+          'chat-search-worker': resolve('src/main/chat-search-worker.ts'),
           index: resolve('src/main/index.ts'),
           'pty-host': resolve('src/main/pty-host.ts')
         }
