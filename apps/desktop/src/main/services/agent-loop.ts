@@ -52,6 +52,7 @@ import {
 import { sealedDecision } from './sealed'
 import { HANDOFF_TOOL, stubLongInforms } from './handoff'
 import { dispatchMcpTool } from './mcp'
+import { getConfig } from './config'
 import {
   getSession
 } from './chat-store'
@@ -64,7 +65,8 @@ import {
   modelMessages,
   needsCompactionMidTurn,
   rememberContextLimit,
-  rememberOutputBudget
+  rememberOutputBudget,
+  stripThinkingBeforeLap
 } from './compaction'
 import { trailingRepetition, watchRepetition } from './repetition'
 import { parseAskQuestions } from './ask-questions'
@@ -107,6 +109,20 @@ import { skillDirNote } from './chat-prompts'
 import { type MemberToolResult } from './chat-members'
 import { baseDir } from './role-home'
 import { MOUNT_TOOL, runMountTool } from './workspace-mount'
+
+/** 一次模型用量的附加上下文（见 onUsage 的第四个参数）。**纯观测，不参与任何判定**。 */
+export interface UsageMeta {
+  /** 本次请求在回合内的步号（1 起）。 */
+  step: number
+  /** 本次生成 token。 */
+  output: number
+  /** 本步解码速度（token/秒）；短跨度时退化成整步平均，仍算不出则缺省。 */
+  tps?: number
+  /** 首字延迟（毫秒）；本步没有内容增量时缺省。 */
+  ttft?: number
+  /** 本步耗时（发出请求 → 收到用量）。 */
+  stepMs: number
+}
 
 /** runAgentLoop 的入参：主轮与子智能体共用同一套编排逻辑，仅参数不同。 */
 interface AgentLoopArgs {
@@ -172,10 +188,20 @@ interface AgentLoopArgs {
    */
   takeInserts?: () => Promise<InsertDelivery | null>
   /**
-   * 每收到一次真实用量即回调（主轮据此持久化 lastInputTokens 作压缩触发依据）。
-   * input 为**总提示 token**（含缓存命中/写入）；cacheRead/cacheWrite 仅供观测，不参与任何判定。
+   * 本轮次起点在 `history` 里的下标（给「轮次内保留思考」划边界，见 model-view.ts 的 lapStartOf）。
+   * 传函数而不是数字：轮中压缩会往 history 中间插摘要、下标会变，每步现算才准。
+   * 缺省 = 不划边界（整个视图都算轮次内）。
    */
-  onUsage?: (input: number, cacheRead: number, cacheWrite: number) => void
+  lapStart?: () => number
+  /**
+   * 每收到一次真实用量即回调（主轮据此持久化 lastInputTokens 作压缩触发依据，并追加逐请求记录）。
+   * input 为**总提示 token**（含缓存命中/写入）；cacheRead/cacheWrite 仅供观测，不参与任何判定。
+   *
+   * 第四个参数是本步的附加上下文（**可选、只为观测**）：步号、输出量、tps/ttft、本步耗时。
+   * 为什么不在别处算：tps/ttft/stepMs 只有这里能同时拿到（首字时刻、步起点、用量到达时刻都在本作用域），
+   * 出去之后就只能凭猜测，那正是「tok/s 算成 93143」那类事故的来源。
+   */
+  onUsage?: (input: number, cacheRead: number, cacheWrite: number, meta?: UsageMeta) => void
   /**
    * ask_user 得到答复即回调（主轮据此把答案存入 StoredSession.asks 边车，供重开还原问答卡）。
    * answers=null 表示取消/中止。仅主轮传入；子轮无 ask_user，且不得污染父轮边车。
@@ -228,6 +254,11 @@ interface AgentLoopArgs {
    * 不过权限闸门——它们只改会话属性、起后台回合或读主对话正文。未传则按不可用处理。
    */
   memberTool?: (tc: { id: string; name: string; args: unknown }) => Promise<MemberToolResult>
+  /**
+   * 本会话的自动压缩触发比例覆盖（0～1，见 StoredSession.compactRatio）。轮中判定的比例口径必须与轮前
+   * （needsCompaction）一致，否则「面板显示 80% 却按 75% 压」；缺省 = 按全局 / 窗口算。
+   */
+  compactRatio?: number
 }
 
 /** 工具循环里一步中的一次调用（参数残缺的另带 truncated / cause，见 tool_call_truncated）。 */
@@ -302,6 +333,8 @@ export interface LoopRun {
 /** 一步模型请求的产出，见 streamModelStep。 */
 interface ModelStep {
   assistantText: string
+  /** 本步的思考过程原文（随 assistant 消息落盘在 text 块的 `thinking` 字段上，供「轮次内保留思考」回传）。 */
+  thinkingText?: string
   toolCalls: StepToolCall[]
   stopReason: StopReason
   /** 本步被中止 / 出错打断（而非干净结束），见 commitStep。 */
@@ -321,7 +354,11 @@ function askUser(
   const key = genId('ask')
   emit(turnId, sessionId, { type: 'ask_user', key, questions })
   notifyPending(turnId, sessionId, { kind: 'ask', questions: questions.map((q) => q.question) })
-  return timedWait(turnId, new Promise((resolve) => pendingAsk.set(key, { resolve, turnId, sessionId })))
+  return timedWait(
+    turnId,
+    new Promise((resolve) => pendingAsk.set(key, { resolve, turnId, sessionId })),
+    'ask_user'
+  )
 }
 
 /**
@@ -336,7 +373,11 @@ function reviewPlan(
   const key = genId('plan')
   emit(turnId, sessionId, { type: 'plan_review', key, plan })
   notifyPending(turnId, sessionId, { kind: 'plan' })
-  return timedWait(turnId, new Promise((resolve) => pendingPlan.set(key, { resolve, turnId, sessionId })))
+  return timedWait(
+    turnId,
+    new Promise((resolve) => pendingPlan.set(key, { resolve, turnId, sessionId })),
+    'plan'
+  )
 }
 
 /**
@@ -359,7 +400,11 @@ export function requestMount(
     ...(member ? { member } : {})
   })
   notifyPending(turnId, sessionId, { kind: 'mount' })
-  return timedWait(turnId, new Promise((resolve) => pendingMount.set(key, { resolve, turnId, sessionId })))
+  return timedWait(
+    turnId,
+    new Promise((resolve) => pendingMount.set(key, { resolve, turnId, sessionId })),
+    'mount'
+  )
 }
 
 /**
@@ -419,7 +464,7 @@ export async function runAgentLoop(args: AgentLoopArgs): Promise<LoopResult> {
       step > 0 &&
       args.compact &&
       !controller.signal.aborted &&
-      needsCompactionMidTurn(history, model, run.usedInput, run.usedAt) &&
+      needsCompactionMidTurn(history, model, run.usedInput, run.usedAt, undefined, args.compactRatio) &&
       (await args.compact())
     )
       run.usedInput = 0 // 历史已改写，旧读数作废：回退估算，直到本步拿到新读数
@@ -436,7 +481,7 @@ export async function runAgentLoop(args: AgentLoopArgs): Promise<LoopResult> {
       history.push({ role: 'user', content: stepLimitNudge(maxSteps as number) })
 
     // 单步请求模型（流式 + 自动重连 + 自愈重发），见 streamModelStep。
-    const st = await streamModelStep(run)
+    const st = await streamModelStep(run, step)
     // 落地本步助手消息；被打断 / 收尾请求 / 没有工具调用时在这里定结局：结束本轮，或直接进入下一步。
     const settled = await commitStep(run, st, wrapUp)
     if (settled === 'next') continue
@@ -451,7 +496,7 @@ export async function runAgentLoop(args: AgentLoopArgs): Promise<LoopResult> {
  * 单步请求模型：流式接收正文 / 思考 / 工具调用并发中途事件；遇可重试错误自动重连，几类错误（思考等级、输出预算、
  * 上下文超限、回复复读）先自愈重发本步，自愈不了才按中断收场（interrupted）。
  */
-async function streamModelStep(run: LoopRun): Promise<ModelStep> {
+async function streamModelStep(run: LoopRun, step: number): Promise<ModelStep> {
   const { turnId, sessionId, history, system, tools, personaId, model, effort, ctx, controller, depth } = run.args
   const args = run.args
   const { evMeta, isSub, listsSkills, listsMemory, offeredTools, hasTool } = run
@@ -480,6 +525,10 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
     thinkingText = ''
     toolCalls = []
     stopReason = 'end_turn'
+    // 输出速度计时：从「已发出请求」到「首个内容增量到达」是首字延迟，之后到本步结束是解码时长。
+    // 计数器放在 reconnect 循环里（每次重发各算一次）；真正上报只在走完一步且拿到 usage 时取本轮最后一次。
+    const stepStartAt = Date.now()
+    let firstTokenAt: number | null = null
     // 复读看守（见 repetition.ts）：正文与思考各一路，命中即掐断本步的流。toolMark = 最近一次收到工具调用时
     // 两路已有的长度：截断后重画只重画它之后的部分（之前的在工具卡前面，stream_reset 删不到）。
     const watchText = watchRepetition()
@@ -524,6 +573,12 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
     // 本次请求实际发出的消息：清单附完之后再取，末条才带着清单。
     const sent = modelMessages(history)
     pendingUsage = unknownUsages(sent, offeredTools)
+    // 「轮次内保留思考」（config.carryThinking）：开着时，把**轮次之外**的助手消息上的 thinking 剥掉
+    // ——只对本次请求的视图剥，历史里的原文留着；轮次内的照旧留着，交给适配器写进 reasoning_content。
+    // 开关缺省 / 关着 = 不剥不传（适配器只补空串，与改造前逐字节一致）。
+    const carryThinking = getConfig().carryThinking === true && args.lapStart !== undefined
+    const lapStart = carryThinking ? (args.lapStart as () => number)() : -1
+    const sentForModel = carryThinking ? stripThinkingBeforeLap(sent, history, lapStart) : sent
 
     for await (const ev of streamChat(
       { adapter: model.adapter, providerId: model.providerId, baseURL: model.baseURL },
@@ -535,11 +590,13 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
         sessionId,
         // 旧回合的工具图片换成文字说明、本回合超预算的较早图片也裁掉；定时任务只是告知的长内容只留标题
         // （见 handoff.ts stubLongInforms）。只影响本次请求，历史不动。
-        messages: trimHistoryImages(stubLongInforms(sent)),
+        messages: trimHistoryImages(stubLongInforms(sentForModel)),
         tools,
         signal: controller.signal,
         maxTokens: stepBudget,
         effort: stepEffort?.req,
+        // 「轮次内保留思考」：适配器据此把轮次内的 thinking 写进 reasoning_content（见 providers/types.ts）。
+        ...(carryThinking ? { reasoningCarry: true } : {}),
         // 工具循环每步都要把 system + tools + 全量历史整个重发一遍，是提示缓存最典型的受益者
         // （Anthropic 才需显式断点；OpenAI/DeepSeek 自动命中，此开关对它们无作用）。
         // 子智能体同样走这里：其 system/tools 与主轮不同，自成一套缓存条目，各缓各的。
@@ -547,6 +604,7 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
       }
     )) {
       if (ev.type === 'text_delta') {
+        firstTokenAt ??= Date.now()
         assistantText += ev.text
         if (!isSub) emit(turnId, sessionId, { type: 'text_delta', text: ev.text })
         const hit = watchText(ev.text)
@@ -555,6 +613,7 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
           break // 跳出即取消底层请求（iterateSSE 的 finally）
         }
       } else if (ev.type === 'thinking_delta') {
+        firstTokenAt ??= Date.now()
         thinkingText += ev.text
         if (!isSub) emit(turnId, sessionId, { type: 'thinking_delta', text: ev.text })
         const hit = watchThinking(ev.text)
@@ -624,6 +683,25 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
           ...(evMeta ?? {})
         })
       } else if (ev.type === 'usage') {
+        // 输出速度（每秒生成的 token 数）。
+        //
+        // 踩过的坑：最初只用「首字到达 → 本步结束」当分母，结果中转把多个 SSE 帧攒在一起 flush
+        // （proxy_buffering）时，十几帧会在同一毫秒到达，分母趋近 0，147 个 token 被算成 93143 tok/s 这种荒谬值。
+        // 现在改成两段式：
+        //  · 解码跨度 ≥ 400ms → 报「解码速度」（首字→结束，不含排队与思考，最能反映模型本身快慢）
+        //  · 跨度不足 → 说明这一路是攒流，改用「整步平均」（分母从请求发出算起，含首字延迟与思考），
+        //    这个值只会偏低、永远不会爆表；实在连 200ms 都不到的极短一步就不给数字。
+        const doneAt = Date.now()
+        const spanMs = firstTokenAt !== null ? doneAt - firstTokenAt : 0
+        const wholeMs = doneAt - stepStartAt
+        const MIN_DECODE_SPAN_MS = 400
+        let tps: number | undefined
+        if (ev.output > 0 && firstTokenAt !== null) {
+          if (spanMs >= MIN_DECODE_SPAN_MS) tps = Math.round((ev.output / spanMs) * 1000)
+          else if (wholeMs >= 200) tps = Math.round((ev.output / wholeMs) * 1000)
+        }
+        // 首字延迟（毫秒）：从发出请求到首个内容增量。它在「模型很慢」的排查里比 tok/s 更有用。
+        const ttft = firstTokenAt !== null ? firstTokenAt - stepStartAt : undefined
         // 子轮用量不代表主对话的上下文占用，不喂渲染层的上下文计量。
         if (!isSub)
           emit(turnId, sessionId, {
@@ -638,7 +716,13 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
           run.usedInput = ev.input
           run.usedAt = history.length
         }
-        args.onUsage?.(ev.input, ev.cacheRead ?? 0, ev.cacheWrite ?? 0)
+        args.onUsage?.(ev.input, ev.cacheRead ?? 0, ev.cacheWrite ?? 0, {
+          step: step + 1,
+          output: ev.output,
+          ...(tps !== undefined ? { tps } : {}),
+          ...(ttft !== undefined ? { ttft } : {}),
+          stepMs: doneAt - stepStartAt
+        })
       } else if (ev.type === 'error') {
         // 可重试且非用户中止 → 暂不上报，走自动重连；否则作为致命错误立即上报。
         if (ev.error.retryable && !controller.signal.aborted) {
@@ -834,7 +918,7 @@ async function streamModelStep(run: LoopRun): Promise<ModelStep> {
     }
     break // 本步干净结束
   }
-  return { assistantText, toolCalls, stopReason, interrupted, pendingUsage, usageGated }
+  return { assistantText, thinkingText, toolCalls, stopReason, interrupted, pendingUsage, usageGated }
 }
 
 /**
@@ -852,7 +936,9 @@ async function commitStep(
   const { assistantText, toolCalls, stopReason, interrupted } = st
   // 落地本步助手消息（文本 + 工具调用）。被中止 / 出错打断时同样落地已收到的部分。
   const content: ContentPart[] = []
-  if (assistantText) content.push({ type: 'text', text: assistantText })
+  if (assistantText)
+    content.push({ type: 'text', text: assistantText, ...(st.thinkingText ? { thinking: st.thinkingText } : {}) })
+  else if (st.thinkingText) content.push({ type: 'text', text: '', thinking: st.thinkingText })
   for (const tc of toolCalls)
     content.push({
       type: 'tool_use',
@@ -1312,6 +1398,10 @@ async function runGatedTool(
   // MCP 只认本轮工具表里有的：路由表里有所有已连接服务的工具，只给别的角色用的不能被模型凭名字调到
   // （历史里可能留着可用范围收窄之前的调用）。
   const prefetched = readRuns.get(tc.id)
+  // 工具执行的起止时间：用来算「工具占多少时间」。之前 Deva 完全没有这项记录（无 span、tool_result 事件
+  // 无耗时字段、发事件不带时间），导致「一次任务花了多久」只能算模型请求那部分。
+  // 计时点放这里是因为它是所有工具的**唯一汇聚点**（MCP / 内置 / 预取三条路都汇到 res）。
+  const toolStartedAt = Date.now()
   const res: ToolResult = prefetched
     ? await prefetched
     : isMcpTool(tc.name)
@@ -1323,6 +1413,20 @@ async function runGatedTool(
             isError: true
           }
       : await executeTool(tc.name, tc.args, ctx)
+  const toolMs = Math.max(0, Date.now() - toolStartedAt)
+  // 记进会话边车（只记主轮，子智能体与嵌套调用不记：它们的耗时已含在父轮的 stepMs 里，
+  // 记两遍会让「工具占多少」虚高）。prefetched 也不记 —— 那是没有真正再执行的复用结果，
+  // 计入会把耗时算成 0 而拉低平均值。
+  if (!isSub && !prefetched) {
+    const s = getSession(sessionId)
+    if (s) {
+      const span = { id: tc.id, name: tc.name, startedAt: toolStartedAt, ms: toolMs, turnId }
+      // 保留最近 400 条：工具调用是高频动作，无限涨会让会话 JSON 膨胀；
+      // 400 条足够覆盖几十轮对话，更早的统计价值已被 turnStats 的汇总覆盖。
+      const list = s.toolSpans ?? []
+      s.toolSpans = [...list, span].slice(-400)
+    }
+  }
   if (recorder) {
     try {
       if (snap) await recorder.after(snap, owner)

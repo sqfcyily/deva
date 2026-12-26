@@ -218,6 +218,145 @@ export interface ContextUsage {
   trigger: number | null
   /** 各部分占用（token，字符估算；有真实读数时按比例对齐到 used）。还没发过请求、不知道系统提示词与工具多大时缺省。 */
   breakdown?: ContextBreakdown
+  /** 自动压缩触发线（窗口 − 输出预留 − 余量，或比例更早的那个）。与 trigger 同一个数，面板沿用这个字段名。 */
+  compactAt?: number
+  /** 上一轮的提示缓存命中 / 写入量（纯观测；模型是否支持前缀缓存由服务商决定）。 */
+  cacheRead?: number
+  cacheWrite?: number
+  /** 本会话的压缩触发比例（0～1）：滑块显示的就是它。 */
+  ratio?: number
+  /**
+   * 实际生效比例：min(比例, (窗口−输出预留−余量)/窗口)。比例只能让压缩提前——越过它不会生效，
+   * 因为要撞「输入 + 输出预留 > 窗口」的 400。面板据此把滑块高段标成「受输出预留限制」。
+   */
+  actualRatio?: number
+  /** 滑块范围与默认值（0～1）。 */
+  minRatio?: number
+  maxRatio?: number
+  defaultRatio?: number
+  /** 该模型「标称」的窗口（同一推断但未套 AUTO_WINDOW_CAP），仅用于说明。 */
+  windowUncapped?: number
+  /** 本会话的压缩记录（最旧在前）；面板按时间倒序展示。 */
+  compactLog?: CompactLogItem[]
+  /**
+   * 提示词构成（已按真实总量等比缩放的 token）：system / 工具表 / 消息。
+   * 三项之和恒等于 used（分项是本地字符估算再缩放）。无估算（会话从未跑过）时缺省。
+   */
+  parts?: { system: number; tools: number; messages: number }
+  /** 工具定义的分项（键 = 工具名，值 = 该工具 spec 序列化后的字符数）。缺省 = 旧会话没这项。 */
+  toolSpecChars?: Record<string, number>
+  /** 系统提示词原文（本会话最近一轮实际发给模型的全文）。缺省 = 旧会话没这项。 */
+  systemText?: string
+  /** 每个工具的 spec 原文（键 = 工具名，值 = 该工具 JSON 序列化后的文本）。缺省 = 旧会话没这项。 */
+  toolSpecText?: Record<string, string>
+  /** 消息五类分项（主进程每步组装请求时算好）；缺省 = 旧会话没这项，界面退回按消息比例估算。 */
+  messageMix?: {
+    user: number
+    inject: number
+    skill: number
+    assistant: number
+    tool: number
+    /** 计入上下文的推理：开关开、轮次内的思考才 > 0。 */
+    reasoning?: number
+    /** 没计入的推理（「不计入 ≈X」）。旧快照没这个字段 → 当「全都不计入」读。 */
+    reasoningAside?: number
+  }
+  /** 逐请求用量记录（每步一次模型调用一条，最旧在前，上限见 shared/limits.ts）。 */
+  requestLog?: RequestLogItem[]
+  /** 逐回合的时间账（时间统计面板的数据源）。 */
+  turnStats?: TurnStatItem[]
+  /** 每次工具执行的耗时。 */
+  toolSpans?: ToolSpanItem[]
+  /** 每等一次用户的明细。 */
+  turnWaits?: TurnWaitItem[]
+}
+
+/**
+ * 一条逐请求用量记录（见 ContextUsage.requestLog）。
+ * 与主进程 chat-store 的 RequestLogEntry 同形；这里另写一份是为了渲染层不必引主进程类型。
+ */
+export interface RequestLogItem {
+  /** 收到该次用量读数的时刻（毫秒时间戳）。 */
+  at: number
+  /** 本次请求在回合内的步号（1 起）。 */
+  step: number
+  /** 总提示 token（含缓存命中/写入）。 */
+  input: number
+  /** 本次生成 token。 */
+  output: number
+  /** 缓存命中 / 写入（纯观测，0 或缺省表示当时没有）。 */
+  cacheRead?: number
+  cacheWrite?: number
+  /** 本步解码速度（token/秒）；短跨度时是整步平均，算不出则缺省。 */
+  tps?: number
+  /** 首字延迟（毫秒）；本步没有内容增量时缺省。 */
+  ttft?: number
+  /** 本步耗时（发出请求 → 收到用量）。 */
+  stepMs?: number
+  /** 写入时的压缩阈值比例（回看时判断「当时的触发线在哪」）。 */
+  ratio?: number
+  /** input 是否为字符估算（而非 provider 真实读数）。 */
+  estimated?: boolean
+  /** 这条请求所属的回合 id（用于把请求归到某个任务上）。缺省 = 旧会话。 */
+  turnId?: string
+  /** 请求类型：`turn` 普通回合 / `compact` 压缩 / `subagent` 子智能体。缺省按 `turn` 处理。 */
+  kind?: 'turn' | 'compact' | 'subagent'
+}
+
+/**
+ * 逐回合的时间账（见 ContextUsage.turnStats）。用 `turnId` 做键、**无条件记录**（纯聊天轮也有），
+ * 所以能按任务、按天聚合。
+ */
+export interface TurnStatItem {
+  turnId: string
+  /** 回合开始的时刻（毫秒时间戳） */
+  startedAt: number
+  /** 净耗时（已扣掉等用户的时间） */
+  totalMs: number
+  /** 本回合等用户的总时长 */
+  waitMs: number
+  /** 本回合发了几次模型请求 */
+  steps: number
+  /** 本回合调了几次工具 */
+  toolCalls: number
+  /** 本回合输出 token 合计 */
+  outputTokens: number
+}
+
+/** 一条工具执行耗时（见 ContextUsage.toolSpans）。 */
+export interface ToolSpanItem {
+  id: string
+  name: string
+  startedAt: number
+  ms: number
+  turnId: string
+}
+
+/** 一条等待明细（见 ContextUsage.turnWaits）。 */
+export interface TurnWaitItem {
+  /** 开始等待的时刻 */
+  at: number
+  ms: number
+  /** 等的是什么：`ask_user` / `plan` / `mount` 等 */
+  why: string
+  turnId: string
+}
+
+/** 一次压缩的观测记录（与主进程 chat-store 的 CompactLogEntry 结构一致）。 */
+export interface CompactLogItem {
+  /** 压缩完成时刻（毫秒时间戳）。 */
+  at: number
+  /** 第几轮（1 基，按真实用户轮计）。 */
+  turn: number
+  scope: 'auto' | 'manual'
+  /** 压缩前的输入量；null = 当时无真实读数。 */
+  before: number | null
+  /** 压缩后的输入量；null = 还等下一次 usage 回报（面板显示「待定稿」）。 */
+  after: number | null
+  /** 被折进摘要的消息条数。 */
+  folded: number
+  /** 失败原因（面板标红）。 */
+  error?: string
 }
 
 /** 上下文占用分项（见 main/services/context-breakdown.ts）。 */
@@ -319,6 +458,11 @@ export type DisplayBlock =
    * 一轮进行中压缩：steps 有值，是这一轮执行步骤里的一个节点（「此前 N 步已压缩为摘要」）。
    */
   | { kind: 'compaction'; summary: string; steps?: number; first?: boolean }
+  /**
+   * 清空上下文分隔线（不删消息，只在边界画一条线）。`count` = 该标记之前的消息条数
+   * （界面文案「之上 N 条不再发给模型」用它；也是「从此分支」的 `at`）。见 chat:clear-context。
+   */
+  | { kind: 'cleared'; count: number }
   /** 请求失败红框：由 StoredNotice 边车还原（原样展示错误文案）。 */
   | { kind: 'error'; message: string }
   /** 角色名片：propose_agent 的提议。status 终态（accepted/rejected）由 StoredSession.proposals 边车持久化。 */
@@ -568,6 +712,12 @@ export type ChatStreamEvent =
    * pending 为各条的原文与附件名，空数组 = 没有待送达的。
    */
   | { type: 'inserts'; pending: PendingInsertInfo[] }
+  /**
+   * 上下文占用快照（输入框的用量胶囊 / 上下文透视面板）：本轮真实输入 token / 生效窗口 / 自动压缩线 /
+   * 提示缓存命中量 / 提示词构成 / 逐请求记录 / 时间账。会话级事件（空 turnId）：胶囊不属于任何一轮。
+   * used 无真实读数时按字符估算模型视图；compactAt = 自动压缩触发线（与压缩判定同源，故百分比就是压缩的实际依据）。
+   */
+  | (ContextUsage & { type: 'context_usage' })
   /**
    * 回合被停止或出错，待送达的插入消息不再发出（会话级，空 turnId）：渲染层把 text 与附件放回该对话的输入框。
    */

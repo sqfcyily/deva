@@ -46,6 +46,7 @@ import {
   MemberInlineFace,
   ConvMessage
 } from './ConvMessage'
+import { ContextButton } from './ContextButton'
 import { type SlashCommand, type ComposerPrefill, MemberProgressNotice, Composer } from './Composer'
 
 /** 距底 ≤ 此像素即视为「贴住底部」，留缓冲避免临界抖动。 */
@@ -126,6 +127,8 @@ export function Conversation({
   onMountReq,
   onOpenProposal,
   onOpenAutotask,
+  onUndoClear,
+  onBranchFromClear,
   onDeleteTurns,
   onClearContext,
   archived,
@@ -169,6 +172,10 @@ export function Conversation({
   onOpenProposal: (block: Extract<ChatBlock, { kind: 'agentcard' }>) => void
   /** created 态定时任务名片「打开任务会话」。 */
   onOpenAutotask: (taskId: string) => void
+  /** 撤销最后一次清空（清空分隔线上的按钮）。省略则不画按钮。 */
+  onUndoClear?: () => void
+  /** 从最后一次清空处分出新会话。省略则不画按钮。 */
+  onBranchFromClear?: () => void
   /** 按「轮」删除选中轮次（含破坏性确认）；返回是否已删（true=退出选择态并清空选择）。 */
   onDeleteTurns: (turnIndices: number[]) => Promise<boolean>
   /** 全部清除：清空这段对话的全部上下文（含破坏性确认）。 */
@@ -716,6 +723,15 @@ export function Conversation({
       .sort((a, b) => b.meta.name.length - a.meta.name.length)[0]
     return { headline, persona: who?.persona }
   }
+  /** 「最后一条清空标记」的下标：只有它画撤销 / 分支按钮（清空过多次时，旧的边界已失效）。 */
+  const lastClearIdx = ((): number => {
+    for (let k = messages.length - 1; k >= 0; k--) {
+      const b = messages[k].blocks
+      if (messages[k].role === 'assistant' && b.length === 1 && b[0]?.kind === 'cleared') return k
+    }
+    return -1
+  })()
+
   const renderMsg = (m: ChatMessage, i: number, turn?: number): React.JSX.Element => {
     const report = reportOf(i)
     // 成员交差：以该成员的身份画（头像 + 名字 + 结论原文）；认不出是哪位成员时退回带标题行的写法。
@@ -741,6 +757,9 @@ export function Conversation({
         onMountReq={onMountReq}
         onOpenProposal={onOpenProposal}
         onOpenAutotask={onOpenAutotask}
+        isLastClear={i === lastClearIdx}
+        onUndoClear={onUndoClear}
+        onBranchFromClear={onBranchFromClear}
       />
     )
   }
@@ -819,6 +838,8 @@ export function Conversation({
             </button>
           </>
         )}
+        {/* 上下文透视（见 ContextButton.tsx）：所有视图共用，放最右、紧邻原生窗口控件。 */}
+        <ContextButton />
       </div>
 
       {/* 删除入口在聊天区右键唤起（见 onMsgsContextMenu）；选择态由右键菜单的「选择删除」开启。 */}

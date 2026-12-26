@@ -32,6 +32,7 @@ import type {
   AskOption,
   AskQuestion,
   ChatStreamEvent as StreamEvent,
+  ContextUsage,
   DisplayMessage,
   HandoffInfo,
   PendingInsertInfo
@@ -206,6 +207,8 @@ export type ChatBlock =
    * 一个节点（「此前 N 步已压缩为摘要」，不计入步数）；否则是两轮之间自成一条的分隔提示（first = 前面没有消息）。
    */
   | { kind: 'compaction'; summary: string; steps?: number; first?: boolean }
+  /** 清空上下文分隔线（不删消息，只画线）。count = 该标记之前的消息条数。 */
+  | { kind: 'cleared'; count: number }
   /**
    * 回合进行中插入、已交给模型的消息：执行步骤里的一个节点，排在它送达时的两步之间（不计入步数）。
    * 送达前的消息不在这里，显示在输入框上方的胶囊里（见 pendingInserts）。attachments = 随它送达的附件。
@@ -397,6 +400,19 @@ interface ChatContextValue {
    */
   clearContext: (sessionId?: string) => Promise<boolean>
   /**
+   * 清空上下文：在记录末尾插一条边界标记（不删消息），之后模型只看得到标记之后的内容。
+   * 返回是否已清空；会话正流式时不改（主进程另有同样的检查）。
+   */
+  clearContextMarker: () => Promise<boolean>
+  /** 撤销最后一次清空：摘掉最后一条清空标记，模型视图退回清理前。返回是否已撤。 */
+  undoClear: () => Promise<boolean>
+  /**
+   * 从某一条清空处分支出新会话并切过去（继承那次清空之前的全部历史）。
+   * `at` = 清空标记在记录里的绝对下标（cleared 块的 count）；省略 = 最后一条清空。
+   * 返回是否已建。
+   */
+  branchFromClear: (at?: number) => Promise<boolean>
+  /**
    * 检查点回滚当前会话：回到第 turn 轮开始之前（mode 见 RewindMode，force = 勾选覆盖的冲突文件）。
    * 成功后以主进程重建的历史就地替换消息。该会话正流式生成时直接回 busy，不发请求。
    */
@@ -423,6 +439,23 @@ interface ChatContextValue {
   setSessionModel: (modelRef: string) => void
   /** 设置**当前对话**的思考等级（只改当前对话，立即落库；不动全局「最近使用」，那由调用方另记）。 */
   setSessionEffort: (level: EffortLevel) => void
+  /**
+   * 设置**当前对话**的自动压缩触发比例（0～1）；null = 恢复默认（跟随全局 / 按窗口算）。
+   * 立即落库并对下一轮生效；主进程回推快照，胶囊与面板即时同步。
+   */
+  setCompactRatio: (ratio: number | null) => void
+  /**
+   * 立刻重拉**当前对话**的上下文用量快照（主进程 chat:context-usage）。
+   * 用的场景：打开阈值面板 / 上下文透视面板时——压缩记录 / 提示词构成这类边上数据只在回合收尾时推送，
+   * 面板打开了还显示上一轮的旧值就会被当成「没生效」。
+   */
+  refreshContextUsage: () => void
+  /**
+   * 当前会话的上下文占用快照（输入框的用量胶囊 / 上下文透视面板）：本轮输入 token / 生效窗口 /
+   * 自动压缩线 / 提示词构成 / 逐请求记录 / 时间账 / 压缩记录。
+   * 会话尚未落库或从未跑过一轮时为 null（胶囊与面板不显示）。
+   */
+  contextUsage: ContextUsage | null
   /**
    * 各会话正等用户处理的交互卡（键=sessionId，见 PendingCard）：主对话据此在末尾为成员显示「在等你回答」的胶囊与卡片。
    * 卡片答复 / 在别处收敛 / 该会话本轮结束即移除。
@@ -522,11 +555,16 @@ const ACTION_KEYS: Record<ChatActionKey, true> = {
   deleteSessions: true,
   deleteTurns: true,
   clearContext: true,
+  clearContextMarker: true,
+  undoClear: true,
+  branchFromClear: true,
   rewindApply: true,
   rewindUndo: true,
   mountFocus: true,
   setSessionModel: true,
   setSessionEffort: true,
+  setCompactRatio: true,
+  refreshContextUsage: true,
   respondAsk: true,
   respondPlan: true,
   respondMount: true,
@@ -615,6 +653,8 @@ function displayToMessages(dms: DisplayMessage[]): ChatMessage[] {
           ...(b.steps !== undefined ? { steps: b.steps } : {}),
           ...(b.first ? { first: true } : {})
         }
+      // 清空上下文分隔线：只画线，旧消息仍在上方照常显示。
+      if (b.kind === 'cleared') return { kind: 'cleared', count: b.count }
       // 历史回填：请求失败红框（原样复原错误文案）。
       if (b.kind === 'error') return { kind: 'error', message: b.message }
       // 历史回填：角色名片按持久化终态复原（pending/accepted/rejected）。
@@ -1198,6 +1238,9 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
     [patchRuntime]
   )
 
+  // 各会话的上下文占用快照（键=sessionId）：由 context_usage 事件推送、切到会话时按需拉取。
+  // 与待办清单同一套缓存策略（本窗口收得到所有会话的事件，故缓存不会过期）。
+  const [contextUsages, setContextUsages] = useState<Map<string, ContextUsage>>(() => new Map())
   // 各会话的待办清单状态（键=sessionId）：todos 事件推送、切到会话时拉取。本窗口收得到所有会话的事件，
   // 故缓存不会过期。ref 供事件回调 / 拉取回调同步读（判定拉取期间事件是否已先到）。
   const [todoStates, setTodoStates] = useState<Map<string, TodoState>>(() => new Map())
@@ -1428,6 +1471,24 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       // 或别处发起、经 turn_start / attachSession 接上的。只有这样的会话才能把流事件正确拼进气泡；
       // 其余是本层没缓存的后台回合 —— 内容以主进程 + 磁盘为唯一真源，绝不在此凑合拼装。
       const localStreaming = runtimesRef.current.get(sid)?.streaming === true
+
+      // 用量快照（会话级，主进程在回合收尾 / 每步往返 / 压缩 / 改阈值时推送）：喂给输入框的胶囊与上下文透视面板。
+      // 须放在下面的 localStreaming 早退之前——它总在本轮 done 之后到达，那时本层已不再是「流式中」。
+      if (ev.type === 'context_usage') {
+        setContextUsages((prev) => {
+          const map = new Map(prev)
+          const keep = prev.get(sid)
+          map.set(sid, {
+            ...ev,
+            // 原文不随事件下发：保留面板打开时 chat:context-detail 取到的那份，
+            // 不能直接覆盖成 undefined —— 那样每回合结束都会把已取到的原文清掉。
+            systemText: ev.systemText ?? keep?.systemText,
+            toolSpecText: ev.toolSpecText ?? keep?.toolSpecText
+          })
+          return map
+        })
+        return
+      }
 
       // 交互卡另记一份到 pendingCards（不 return，照常并入气泡）：成员会话的卡没人打开着看，主对话靠它在末尾显示胶囊与卡片。
       if (ev.type === 'ask_user' || ev.type === 'plan_review' || ev.type === 'mount_request') {
@@ -1685,6 +1746,24 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       })
       .catch(() => undefined)
   }, [currentSessionId, setTodoState])
+
+  // 切到某会话时拉取其上下文用量（此后的变化走 context_usage 事件）。已有缓存则不重复拉。
+  useEffect(() => {
+    const sid = currentSessionId
+    if (!sid || contextUsages.has(sid)) return
+    window.deva.chat
+      .contextUsage(sid)
+      .then((cu) => {
+        if (!cu) return
+        setContextUsages((prev) => {
+          if (prev.has(sid)) return prev
+          const map = new Map(prev)
+          map.set(sid, cu)
+          return map
+        })
+      })
+      .catch(() => undefined)
+  }, [currentSessionId, contextUsages])
 
   // 回合之外新建的对话（手机上 /new，还没发消息）：没有 turn_start 可借，主进程单独通知刷新列表。
   useEffect(() => window.deva.chat.onSessionsChanged(() => void refreshSessions()), [refreshSessions])
@@ -2254,6 +2333,103 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       return true
     }
 
+    // 把一份快照写进本层缓存（三处调用：事件推送、切会话拉取、面板打开时重拉）。
+    //
+    // 原文沿用：`systemText` / `toolSpecText` 不随快照与事件下发（只有面板打开时 chat:context-detail 现取一次）。
+    // 那些不带这两项的来源（事件 / setCompactRatio / 切会话）如果直接覆盖，刚取到的原文会被冲成 undefined。
+    // 所以这里统一：新值没有就沿用旧值；只有 chat:context-detail 显式给了才更新。
+    const putContextUsage = (sid: string, cu: ContextUsage): void => {
+      setContextUsages((prev) => {
+        const map = new Map(prev)
+        const old = map.get(sid)
+        map.set(sid, {
+          ...cu,
+          ...(cu.systemText !== undefined
+            ? { systemText: cu.systemText }
+            : old?.systemText !== undefined
+              ? { systemText: old.systemText }
+              : {}),
+          ...(cu.toolSpecText !== undefined
+            ? { toolSpecText: cu.toolSpecText }
+            : old?.toolSpecText !== undefined
+              ? { toolSpecText: old.toolSpecText }
+              : {})
+        })
+        return map
+      })
+    }
+
+    // 设置当前对话的自动压缩触发比例（null = 恢复默认）：立即落库、主进程回推新快照，
+    // 故面板滑块立刻同步（下一轮就按新比例判定，不必重启）。
+    const setCompactRatio = (ratio: number | null): void => {
+      const sid = sessionIdRef.current
+      if (!sid) return
+      void (async () => {
+        const cu = await window.deva.chat.setCompactRatio({ sessionId: sid, ratio })
+        if (!cu) return
+        putContextUsage(sid, cu)
+      })()
+    }
+
+    // 面板打开时重拉一次：压缩记录 / 提示词构成这些边上数据只在回合收尾时推送，
+    // 而回合还在跑（尤其刚压缩完）时，缓存里那份是压缩前的旧值——不重拉就会一直显示「还没压过」。
+    const refreshContextUsage = (): void => {
+      const sid = sessionIdRef.current
+      if (!sid) return
+      void (async () => {
+        const cu = await window.deva.chat.contextUsage(sid)
+        if (!cu || sid !== sessionIdRef.current) return
+        // 「内容明细」的原文按需取：它们不再随快照下发，只在面板打开时取一次。
+        // 取不到就是空对象 —— 界面据此显示「这一轮没记下原文」，不假装有内容。
+        let detail: { systemText?: string; toolSpecText?: Record<string, string> } = {}
+        try {
+          detail = (await window.deva.chat.contextDetail(sid)) ?? {}
+        } catch {
+          /* 老版本主进程没有这条 IPC 时静默降级 */
+        }
+        if (sid !== sessionIdRef.current) return
+        putContextUsage(sid, {
+          ...cu,
+          ...(detail.systemText !== undefined ? { systemText: detail.systemText } : {}),
+          ...(detail.toolSpecText !== undefined ? { toolSpecText: detail.toolSpecText } : {})
+        })
+      })()
+    }
+
+    // 清空上下文：与 deleteTurns 同形——主进程插标记并重建展示气泡，此处就地替换。
+    // 流式中不清（主进程另有同样的检查）；返回是否已清空。
+    const clearContextMarker = async (): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const dms = await window.deva.chat.clearContextMarker(id)
+      if (!dms) return false
+      if (sessionIdRef.current !== id) return true
+      patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
+      return true
+    }
+
+    // 撤销最后一次清空：摘掉那条标记，模型视图退回清理前的状态。
+    const undoClear = async (): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const dms = await window.deva.chat.undoClear(id)
+      if (!dms) return false
+      if (sessionIdRef.current !== id) return true
+      patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
+      return true
+    }
+
+    // 从某一条清空处分出新会话（at 省略 = 最后一条）：拿到新 id 后刷新列表并切过去。
+    const branchFromClear = async (at?: number): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const r = await window.deva.chat.branchFromClear(id, at)
+      if (!r) return false
+      await refreshSessions()
+      selectSession(r.id)
+      return true
+    }
+
     // 检查点回滚 / 撤销：与 deleteTurns 同形——主进程改写历史并重建展示气泡，此处就地替换并刷新列表排序。
     // 已切走但仍有活动态缓存的会话也要替换：selectSession 见缓存即直接呈现、不重载，不换就会显示旧历史。
     const applyRewound = async (id: string, dms: DisplayMessage[]): Promise<void> => {
@@ -2418,6 +2594,9 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       deleteSessions,
       deleteTurns,
       clearContext,
+      clearContextMarker,
+      undoClear,
+      branchFromClear,
       rewindApply,
       rewindUndo,
       currentBinding,
@@ -2425,6 +2604,8 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       mountFocus,
       setSessionModel,
       setSessionEffort,
+      setCompactRatio,
+      refreshContextUsage,
       pendingCards,
       respondAsk,
       respondPlan,
@@ -2432,6 +2613,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       resolveProposal,
       resolveAutotask,
       todos: todoStates.get(currentSessionId) ?? EMPTY_TODOS,
+      contextUsage: contextUsages.get(currentSessionId) ?? null,
       cancelTodoList,
       stopSubagent,
       removeMember,
@@ -2448,6 +2630,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
     dropPendingCard,
     currentSessionId,
     todoStates,
+    contextUsages,
     setTodoState,
     insertStates,
     progressStates,
@@ -2486,6 +2669,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       draftSession: value.draftSession,
       pendingCards: value.pendingCards,
       todos: value.todos,
+      contextUsage: value.contextUsage,
       pendingInserts: value.pendingInserts,
       memberProgress: value.memberProgress
     }),
@@ -2498,6 +2682,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       value.draftSession,
       value.pendingCards,
       value.todos,
+      value.contextUsage,
       value.pendingInserts,
       value.memberProgress
     ]

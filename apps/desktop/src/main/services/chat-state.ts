@@ -41,10 +41,50 @@ export const pendingMount = new Map<
 /** 各轮累计在等用户处置（作答 / 批准计划 / 挂载工作区）上的毫秒数：回合耗时要把它扣掉。轮结束即删。 */
 export const turnWaitMs = new Map<string, number>()
 
-/** 等用户处置的那段时间记到所属轮次上（见 turnWaitMs）。 */
-export function timedWait<T>(turnId: string, wait: Promise<T>): Promise<T> {
+/**
+ * 各轮**逐次**的等待记录：回合结束时写进 `turnWaits` 边车并清空。
+ *
+ * 为什么从「一个累加数」升级成数组：只留总数时，查不出「那一轮为什么花了这么久」——
+ * 看不到等了哪几次、各多久、等的是什么。有了明细才能把「AI 干活」与「用户没看」分开。
+ */
+export const turnWaits = new Map<string, Array<{ at: number; ms: number; why: string }>>()
+
+/** 等用户处置的那段时间记到所属轮次上（见 turnWaitMs 与 turnWaits）。`why` 标明等的是什么。 */
+export function timedWait<T>(turnId: string, wait: Promise<T>, why = 'wait'): Promise<T> {
   const t0 = Date.now()
-  return wait.finally(() => turnWaitMs.set(turnId, (turnWaitMs.get(turnId) ?? 0) + Date.now() - t0))
+  return wait.finally(() => {
+    const ms = Date.now() - t0
+    turnWaitMs.set(turnId, (turnWaitMs.get(turnId) ?? 0) + ms)
+    const list = turnWaits.get(turnId) ?? []
+    list.push({ at: t0, ms, why })
+    turnWaits.set(turnId, list)
+  })
+}
+
+/**
+ * 逐回合的时间账写进 `turnStats`。
+ *
+ * 与 `recordTurnDuration` 的分工：后者写 `durations`（键是 `tool_use` id、只记有工具调用的轮），
+ * 本函数写 `turnStats`（键是 `turnId`、无条件记录）。两者并存不是冗余 —— `durations` 已被历史消息渲染依赖，
+ * 而它的键在压缩后与当前消息脱钩，做不了聚合。保留最近 200 条。
+ */
+export function recordTurnStats(
+  s: StoredSession,
+  stat: {
+    turnId: string
+    startedAt: number
+    totalMs: number
+    waitMs: number
+    steps: number
+    toolCalls: number
+    outputTokens: number
+  }
+): void {
+  const list = s.turnStats ?? []
+  // 同 turnId 重入（重连重发）时覆盖而不是追加，避免同一轮记两遍把总时长算重。
+  const next = list.filter((x) => x.turnId !== stat.turnId)
+  next.push(stat)
+  s.turnStats = next.slice(-200)
 }
 
 /** 本轮耗时记进 durations 边车，键为本轮（turnStart 起）第一个 tool_use 的 id；没有工具调用则不记。 */

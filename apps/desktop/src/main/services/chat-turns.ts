@@ -17,7 +17,7 @@ import {
   type StopReason,
   type ToolSpec
 } from '../providers/types'
-import { REPEAT_STOP, TASK_MAX_STEPS } from '../../shared/limits'
+import { REPEAT_STOP, REQUEST_LOG_LIMIT, TASK_MAX_STEPS } from '../../shared/limits'
 import {
   toolSpecs,
   buildPlanTool,
@@ -25,7 +25,15 @@ import {
   type ToolContext
 } from './tools'
 import { loadSkillInstructionsByName } from './skills'
-import { buildToolSearchTool, fitToolSearch, skillToolUsages, unknownUsages } from './tool-search'
+import {
+  buildToolSearchTool,
+  fitToolSearch,
+  skillToolUsages,
+  toolSpecCharsOf,
+  toolSpecTextOf,
+  unknownUsages
+} from './tool-search'
+import { billedMixOf } from './message-mix'
 import { readMainTool, replyTaskTool, reportToMainTool, rootLabel } from './members'
 import { MEMBER_EXCLUDED, MEMBER_FOLDER_ONLY, UNATTENDED_EXCLUDED } from './tool-catalog'
 import { slashTokens } from '../../shared/slash'
@@ -70,23 +78,32 @@ import {
   enforceCap
 } from './checkpoints'
 import {
+  compactRatioInfo,
   compactSession,
+  contextWindowFor,
+  estimateTokens,
+  lapStartOf,
   lastTurnStart,
+  messageTokens,
   modelMessages,
   modelStart,
   needsCompaction,
+  settleCompactLog,
+  triggerTokens,
   type CompactModelConfig
 } from './compaction'
+import { estimateTextTokens } from '../../shared/context'
+import { getConfig } from './config'
 import { clearStaleToolResults } from './tool-results'
 import { promptShape } from './context-breakdown'
 import { repairDanglingToolUses, turnToolIds } from './chat-history'
-import {
-  degenerateMessage
-} from './loop-support'
+import { degenerateMessage, sentEffort } from './loop-support'
 import {
   activeTurns,
   turnWaitMs,
+  turnWaits,
   recordTurnDuration,
+  recordTurnStats,
   busySessions,
   busySince,
   backgroundSubagents,
@@ -201,6 +218,104 @@ export function emitTurnStart(turnId: string, sessionId: string, history: Messag
   // 只转换末条，但图片 ref 要指向它在整份记录里的位置（末条下标）。
   const [user] = toDisplayMessages(history.slice(-1), {}, [], {}, {}, {}, {}, [], undefined, {}, {}, history.length - 1)
   if (user?.role === 'user') emit(turnId, sessionId, { type: 'turn_start', user })
+}
+
+/**
+ * 推送某会话的上下文占用快照（输入框的用量胶囊 + 上下文透视面板）。与压缩判定同源：used 取本轮真实输入
+ * token（无则字符估算），window / compactAt 由 compaction.ts 的 contextWindowFor / triggerTokens 给出——
+ * 胶囊显示的百分比即压缩的实际依据。会话级事件（空 turnId）：胶囊不属于任何一轮，切走再切回来仍在。
+ */
+export function emitContextUsage(sessionId: string, session: StoredSession, model: ChatModelConfig): void {
+  const window = contextWindowFor(model)
+  const used =
+    session.lastInputTokens && session.lastInputTokens > 0
+      ? session.lastInputTokens
+      : estimateTokens(modelMessages(session.messages))
+  const info = compactRatioInfo(session, model)
+  // 提示词构成：三项是本地估算，按「真实总量 / 估算总量」等比缩放——三项之和恒等于 used。
+  const p = session.lastPromptParts
+  const sum = p ? p.system + p.tools + p.messages : 0
+  const scale = p && sum > 0 ? used / sum : 0
+  const at = triggerTokens(model, undefined, info.ratio)
+  emit('', sessionId, {
+    type: 'context_usage',
+    used,
+    estimated: !(session.lastInputTokens && session.lastInputTokens > 0),
+    window,
+    // 实际触发点（min(比例, 窗口−输出预留−余量)）；面板与胶囊的「压缩线」都读它。
+    compactAt: at,
+    // 同 compactAt 的别名：模型面板沿用旧字段名 trigger，两者恒等。
+    trigger: at,
+    cacheRead: session.lastCacheRead ?? 0,
+    cacheWrite: session.lastCacheWrite ?? 0,
+    ratio: info.ratio,
+    actualRatio: info.actualRatio,
+    minRatio: info.minRatio,
+    maxRatio: info.maxRatio,
+    defaultRatio: info.defaultRatio,
+    windowUncapped: info.windowUncapped,
+    compactLog: session.compactLog ?? [],
+    // 工具定义分项（上下文浏览器「一行一条工具」用）。缺省 = 旧会话没这项。
+    ...(session.toolSpecChars ? { toolSpecChars: session.toolSpecChars } : {}),
+    // systemText / toolSpecText 不随事件下发（那样每轮多背 90 KB）：改成面板打开时用
+    // chat:context-detail 现取。
+    // 消息五类分项（主进程已算好）：渲染层直接读，不再每帧遍历全部消息。
+    ...(session.messageMix ? { messageMix: session.messageMix } : {}),
+    // 逐请求用量记录（上下文时间线的数据源）。缺省 = 旧会话没这项，或本轮还没跑过。
+    // **必须在事件里也发**：渲染层大部分时候靠事件更新，只给 IPC 那条路径会漏。
+    ...(session.requestLog && session.requestLog.length > 0 ? { requestLog: session.requestLog } : {}),
+    // 时间账：turnStats/toolSpans/turnWaits 一起下推，供「耗时」面板算四分法。同样必须随事件一起发。
+    ...(session.turnStats && session.turnStats.length > 0 ? { turnStats: session.turnStats } : {}),
+    ...(session.toolSpans && session.toolSpans.length > 0 ? { toolSpans: session.toolSpans } : {}),
+    ...(session.turnWaits && session.turnWaits.length > 0 ? { turnWaits: session.turnWaits } : {}),
+    ...(p && scale > 0
+      ? {
+          parts: {
+            system: Math.round(p.system * scale),
+            tools: Math.round(p.tools * scale),
+            messages: Math.round(p.messages * scale)
+          }
+        }
+      : {})
+  })
+}
+
+/**
+ * 重算本会话的「消息分项」与「提示词构成」（每步往返都算一次 + 开关切换也重算）。
+ *
+ * 「推理」的计入口径跟着「轮次内保留思考」走（见 message-mix.ts 的 billedMixOf）：开关开且模型认
+ * reasoning_content 时，轮次内的思考会随请求回传、进 prompt —— 它的估算 token 记进
+ * messageMix.reasoning（计入构成）并加进 lastPromptParts.messages；其余思考记 reasoningAside（「不计入」）。
+ * 开关关 / 模型不支持 → reasoning = 0。
+ *
+ * @param system / tools 本轮实际用的系统提示词与工具表（想重算那两项估算时给）；不给就沿用会话里
+ *   上次记下的两项估算（开关切换时用 —— 那是运行中改的，拼不出提示词原文了）。
+ */
+export function refreshMix(
+  session: StoredSession,
+  model: ChatModelConfig,
+  system?: string,
+  tools?: ToolSpec[]
+): void {
+  const carryOn =
+    getConfig().carryThinking === true && sentEffort(model, session.effort)?.req.reasoningField === true
+  const mix = billedMixOf(session.messages, session.notices ?? [], carryOn)
+  session.messageMix = {
+    user: mix.user,
+    inject: mix.inject,
+    skill: mix.skill,
+    assistant: mix.assistant,
+    tool: mix.tool,
+    reasoning: mix.reasoning,
+    reasoningAside: mix.reasoningAside ?? 0
+  }
+  const prev = session.lastPromptParts
+  session.lastPromptParts = {
+    system: system !== undefined ? estimateTextTokens(system) : (prev?.system ?? 0),
+    tools: tools !== undefined ? estimateTextTokens(JSON.stringify(tools)) : (prev?.tools ?? 0),
+    // 会被回传的思考在真实 prompt 里，估算要算上它（否则缩放比例会把推理算漏）
+    messages: modelMessages(session.messages).reduce((n, m) => n + messageTokens(m), 0) + mix.reasoning
+  }
 }
 
 /** 接受插入的回合（对话的主轮，见 runTurn）。定时任务、压缩、回滚期间都不在其中。 */
@@ -450,11 +565,48 @@ export async function runTurn(
 
   // 本轮耗时：起轮到此刻，扣掉等用户处置的时间；记进 durations 边车（finally 一并落盘）并随 done 发出。
   const finishDuration = (): number => {
-    const ms = Math.max(0, Date.now() - startedAt - (turnWaitMs.get(turnId) ?? 0))
+    const waitMs = turnWaitMs.get(turnId) ?? 0
+    const ms = Math.max(0, Date.now() - startedAt - waitMs)
     turnWaitMs.delete(turnId)
+    // 逐回合的时间账：与 durations 互补 —— durations 只记「有工具调用的轮」且键是 tool_use id
+    // （压缩后与当前消息脱钩），不能做聚合。turnStats 用 turnId 做键、无条件记录，才能按天/按任务统计。
+    recordTurnStats(session, {
+      turnId,
+      startedAt,
+      totalMs: ms,
+      waitMs,
+      steps: session.requestLog?.filter((r) => r.turnId === turnId).length ?? 0,
+      toolCalls: session.toolSpans?.filter((t) => t.turnId === turnId).length ?? 0,
+      outputTokens:
+        session.requestLog?.filter((r) => r.turnId === turnId).reduce((n, r) => n + (r.output ?? 0), 0) ?? 0
+    })
+    // 等待明细落盘后清空（只留最近 100 条，防止长会话无限涨）。
+    const waits = turnWaits.get(turnId)
+    if (waits?.length) {
+      session.turnWaits = [...(session.turnWaits ?? []), ...waits.map((w) => ({ ...w, turnId }))].slice(-100)
+    }
+    turnWaits.delete(turnId)
     recordTurnDuration(session, turnStart, ms)
     return ms
   }
+
+  // 上一轮没走到收尾（进程崩溃 / 被强杀 / 关窗途中被中止）：它留下的 turnOpen 仍是 true。
+  // 给那一段的**末尾**（= 崩溃时历史的长度）补一条「已中止」提示，让「继续」被认成同一轮次
+  // （见 model-view.ts 的 lapStartOf）——否则「轮次内保留思考」会在崩溃后把同一件事当成新一轮、把思考丢掉。
+  if (session.turnOpen) {
+    // 锚点 = 新一条用户消息的下标（`after` 的语义是「前方的消息条数」）。
+    // 起轮时新消息已经 push 进 history 了，故取 lastTurnStart 而不是 history.length。
+    const at = lastTurnStart(history)
+    const notices = (session.notices ??= [])
+    const dup = notices.some((nt) => nt.after === at && (nt.kind === 'error' || nt.code === 'aborted'))
+    if (at > 0 && !dup) {
+      notices.push({ after: at, kind: 'notice', code: 'aborted' })
+      session.notices = notices
+    }
+  }
+  // 本轮进行中标记（收尾时清掉，见 finally）：崩溃后下一次开轮据此知道「上一轮没答完」。
+  session.turnOpen = true
+  saveProject(sessionId)
 
   activeTurns.set(turnId, controller)
   busySessions.set(sessionId, turnId)
@@ -537,9 +689,17 @@ export async function runTurn(
     // 失败 / 无需压缩都发事件供渲染层弱提示，且绝不阻断本轮（宁可这一轮不压也要照常回答）。
     if (!controller.signal.aborted && needsCompaction(session, turnModel)) {
       try {
-        const r = await compactWithStatus(turnId, sessionId, { session, model: turnModel, signal: controller.signal })
+        const r = await compactWithStatus(turnId, sessionId, {
+          session,
+          model: turnModel,
+          signal: controller.signal,
+          scope: 'auto'
+        })
         // 失败原因落主进程日志：渲染层虽已展示，但后台回合（定时任务）无人盯着，日志是唯一痕迹。
         if (r.status === 'failed') console.warn('[compaction] 自动压缩失败：', r.message)
+        // 压缩改写了模型视图（used 会从真实读数回落到字符估算），必须立刻推一次快照：
+        // 否则整轮要跑十几分钟，胶囊和面板一直显示压缩前的旧值。
+        if (r.status === 'compacted') emitContextUsage(sessionId, session, turnModel)
         if (r.status !== 'none')
           emit(turnId, sessionId, {
             type: 'compacted',
@@ -645,6 +805,15 @@ export async function runTurn(
         )
     // 上下文卡片的分项：本轮系统提示词与工具表的大小（纯观测，随本轮收尾落盘）。
     session.promptShape = promptShape(system, tools)
+    // 提示词构成（system / 工具表 / 消息）与消息分项：都在**主进程**算一次随会话落盘
+    // （渲染层原来每帧自己遍历全部 messages，实测 4~10 ms/帧、占一帧预算 25%）。
+    // 每步往返也在 onUsage 里再算一次；推理计不计入跟着「轮次内保留思考」开关走。
+    refreshMix(session, turnModel, system, tools)
+    // 工具定义的分项字符数（上下文浏览器要「一行一条工具」）：只在这里算一次并随会话落盘，
+    // 渲染层不再重复 stringify 整份工具表。systemText / toolSpecText 同样落盘，供面板按需取原文。
+    session.toolSpecChars = toolSpecCharsOf(tools)
+    session.toolSpecText = toolSpecTextOf(tools)
+    session.systemText = system
 
     // 主轮 = depth 0：可问询（定时任务除外）、可派生子智能体、由本封装发终态 done（嵌套调用不发 done）。
     const { stopReason, errorMessage, text } = await runAgentLoop({
@@ -665,6 +834,8 @@ export async function runTurn(
       interactive: !unattended,
       allowAskUser: !unattended,
       allowSubagents: true,
+      // 「轮次内保留思考」的边界（见 model-view.ts 的 lapStartOf）：每步现算，轮中压缩会改下标。
+      lapStart: () => lapStartOf(history, session.notices ?? []),
       // 项目成员：主对话的交互轮附成员名单、受理成员工具；成员会话受理 read_main / report_to_main / reply_task。
       listMembers: !unattended && !isMember ? () => memberListing(sessionId) : undefined,
       memberTool: isMember
@@ -674,12 +845,45 @@ export async function runTurn(
           : boundTask && ownerSession
             ? (tc) => Promise.resolve(deliverResult(boundTask, ownerSession.id, tc, turnModel, turnId))
             : undefined,
-      onUsage: (n, read, write) => {
+      onUsage: (n, read, write, meta) => {
         if (n > 0) lastInput = n
         lastCacheRead = read
         lastCacheWrite = write
         // 缓存最后一次被用到的时刻：下一轮据此判断缓存是否已过期（随本轮收尾落盘）。
         session.lastRequestAt = Date.now()
+        // 逐请求记录：只追加、不改写任何既有字段（压缩逻辑不读它，所以加它不影响任何判定）。
+        if (meta !== undefined && n > 0) {
+          const log = (session.requestLog ??= [])
+          log.push({
+            at: Date.now(),
+            step: meta.step,
+            input: n,
+            output: meta.output,
+            ...(read > 0 ? { cacheRead: read } : {}),
+            ...(write > 0 ? { cacheWrite: write } : {}),
+            ...(meta.tps !== undefined ? { tps: meta.tps } : {}),
+            ...(meta.ttft !== undefined ? { ttft: meta.ttft } : {}),
+            stepMs: meta.stepMs,
+            // 归属标记：没有 turnId 就只能按 at 时间戳猜这条请求属于哪一轮，
+            // 而压缩请求紧跟某一轮之后会让边界判断出错。kind 用来把压缩/子智能体请求
+            // 从「这个任务花了多少」里剔除，否则时间与 token 都虚高。
+            turnId,
+            kind: 'turn',
+            ...(session.compactRatio !== undefined ? { ratio: session.compactRatio } : {})
+          })
+          // 超出上限从头部丢最旧的：只留最近这批，落盘体积可控（每条约 180 字节）。
+          const limit = session.requestLogLimit ?? REQUEST_LOG_LIMIT
+          if (log.length > limit) log.splice(0, log.length - limit)
+        }
+        // 每步往返刷新一次快照：原来只在轮次收尾 / 压缩时推一次，一步几十秒的长轮次里面板一直停在旧读数上。
+        // 顺带重算消息分项与提示词构成：「推理」计不计入跟着开关走，这一步真发了多少推理就显示多少。
+        if (n > 0) {
+          session.lastInputTokens = n
+          session.lastCacheRead = read
+          session.lastCacheWrite = write
+          refreshMix(session, turnModel, system, tools)
+          emitContextUsage(sessionId, session, turnModel)
+        }
       },
       // ask_user 答复 / 工具摘要 → 展示边车（按 toolUseId），供重开还原问答卡与工具卡摘要。
       // 只挂主轮：子智能体的嵌套调用不传这两个回调，其工具/问询不会污染父对话边车。
@@ -730,10 +934,21 @@ export async function runTurn(
       },
       // 轮中压缩：旧读数作废（别让 finally 把压缩前的大数存成下轮触发依据）；轮起点重新定位到本轮请求之后
       // （摘要插在本轮中间，不是轮起点；被并入摘要的步骤都带工具调用，不影响「是否产出可见回复」的判定）。
-      compact: midTurnCompactor(turnId, sessionId, session, turnModel, controller, () => {
-        lastInput = 0
-        turnStart = lastTurnStart(history) + 1
-      })
+      compact: midTurnCompactor(
+        turnId,
+        sessionId,
+        session,
+        turnModel,
+        controller,
+        () => {
+          lastInput = 0
+          turnStart = lastTurnStart(history) + 1
+          // 轮中压缩同样立刻推快照（理由同轮前那次）：否则一步就要跑几分钟，界面停在压缩前的读数上。
+          emitContextUsage(sessionId, session, turnModel)
+        }
+      ),
+      // 本会话的压缩阈值覆盖（见 StoredSession.compactRatio）：轮中判定与轮前判定必须用同一个比例。
+      compactRatio: session.compactRatio
     })
     emit(turnId, sessionId, { type: 'done', stopReason, durationMs: finishDuration() })
     // 终态提示持久化（须在 finally 落盘前执行）：错误红框 / 截断 / 空回合入 notices 边车。
@@ -748,6 +963,8 @@ export async function runTurn(
     recordTurnNotice('error', message)
     replyError = message
   } finally {
+    // 本轮走到收尾：清掉「进行中」标记（见开轮时 session.turnOpen = true）。
+    session.turnOpen = undefined
     activeTurns.delete(turnId)
     remoteTurns.delete(turnId)
     turnWaitMs.delete(turnId)
@@ -758,7 +975,13 @@ export async function runTurn(
       session.lastInputTokens = lastInput
       session.lastCacheRead = lastCacheRead
       session.lastCacheWrite = lastCacheWrite
+      // 压缩记录定稿：压缩刚结束时测不准（视图已替换、投影还持着压缩前的印记），
+      // 此时才拿到本轮真实 usage，用它回填「压缩后」的读数。
+      settleCompactLog(session, lastInput)
     }
+    // 用量快照推给渲染层（输入框的上下文胶囊 / 上下文透视面板）：会话级事件，空 turnId。
+    // 与上面的落盘字段同源，故胶囊显示的百分比就是压缩的实际依据（含本轮的缓存命中量）。
+    emitContextUsage(sessionId, session, turnModel)
     // 检查点保留上限：只保留最近若干轮的备份，更早的释放 blob（元信息保留，回滚时如实显示备份缺失）。
     enforceCap(session, turnToolIds(session.messages))
     // 兜底：循环抛异常跳出时，历史里可能留着没有结果的 tool_use（正常 / 中止路径已在循环内补齐）。

@@ -16,3 +16,10 @@ export const TASK_MAX_STEPS = 100
  */
 export const REPEAT_WARN = 3
 export const REPEAT_STOP = 5
+
+/**
+ * 逐请求用量记录（requestLog）的保留条数上限。主进程写入时超出丢最旧的（chat-turns.ts），渲染层按它判断「已到顶」。
+ * 每条约 180 字节，1000 条约 180 KB；时间线 / 上下文浏览器 / 洞察页的回溯深度由它决定。
+ * 唯一来源：改这里一处处生效，别在各文件里写 200。
+ */
+export const REQUEST_LOG_LIMIT = 1000

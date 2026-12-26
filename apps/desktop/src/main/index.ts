@@ -15,6 +15,7 @@ import { registerSecretsIpc } from './services/secrets'
 import { registerProviderIpc } from './services/provider'
 import { hasActiveTurns, registerChatIpc, settleActiveTurns } from './services/chat'
 import { registerContextUsageIpc } from './services/context-usage'
+import { registerInsightIpc } from './services/insight'
 import { registerReadSyncIpc } from './services/read-sync'
 import { listSessions } from './services/chat-store'
 import { sweepCheckpoints } from './services/checkpoints'
@@ -419,6 +420,8 @@ if (!app.requestSingleInstanceLock()) {
   registerChatIpc(() => mainWindow)
   // 上下文占用（输入框模型面板）：订阅会话总线记下回合中的读数，须在 chat 之后。
   registerContextUsageIpc()
+  // 跨会话洞察页（左栏「洞察」tab）：只读扫 ~/.deva/data，不参与任何判定。
+  registerInsightIpc()
   registerReadSyncIpc(() => mainWindow)
 
   // 远程通道 / 手机端（飞书等 IM 机器人；默认关闭，需在设置里开启并配对）。订阅会话总线，须在 chat 之后。

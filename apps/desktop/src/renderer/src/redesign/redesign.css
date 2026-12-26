@@ -5888,3 +5888,96 @@ body.cf-pop-open * {
   overflow: hidden;
 }
 
+/* 上下文透视（ContextButton.tsx）：头部最右、紧挨地球按钮的那个图标 + 大面板。
+   结构与 .cf-research 同构（图标按钮 → backdrop + 绝对定位面板），但面板要宽得多：
+   里面是堆叠条 + 环图 + 占比列表 + 时间线 + 时间账 + 上下文浏览器（约 1300 行组件）。
+   命名避开 .cf-ctx（那是列表右键菜单，见 AGENTS.md 4.1 的红线）。 */
+.cf-contextbtn {
+  position: relative;
+  flex: none;
+  /* 这一组图标按钮里它排在最前，由它吃掉剩余空白、把整组推到最右；
+     地球按钮自己的 margin-left:auto 在它存在时让位（见下面 :has 那条），否则两个 auto 会把空白对半分。 */
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+/* 归档对话的「移回对话列表」已占住 auto：透视与地球都不抢，否则会停在头部中间。 */
+.cf-conv__head:has(.cf-conv__headbtn) .cf-contextbtn {
+  margin-left: 0;
+}
+.cf-contextbtn__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.cf-contextbtn__btn:hover,
+.cf-contextbtn__btn.is-open {
+  background: var(--bg-hover);
+  color: var(--fg);
+  border-color: var(--border);
+}
+.cf-contextbtn__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+/* 面板定位：顶部栏贴着窗口顶端，用 fixed 而不是 absolute —— absolute 会被 .cf-conv__head 的
+   高度约束、向下展开时超出可视区。right: 160px 让开系统原生窗口控件（min/max/close 约 138px）。 */
+.cf-contextbtn__panel {
+  position: fixed;
+  top: 52px;
+  right: 160px;
+  z-index: 61;
+  width: min(820px, calc(100vw - 200px));
+  max-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 10px);
+  /* 画布底色：卡片本身是 --bg-elevated（白），弹层这里用 --bg-panel 略深一档，
+     卡片才浮得起来（= DSH 的 --lc-canvas）。深色主题下两个 token 也互为层次。 */
+  background: var(--bg-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  overflow-y: auto;
+  -webkit-app-region: no-drag;
+}
+.is-mac .cf-contextbtn__panel {
+  right: 16px;
+}
+.cf-contextbtn__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.cf-contextbtn__mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 4px);
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.cf-contextbtn__mini:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+  border-color: var(--border);
+}

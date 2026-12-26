@@ -75,7 +75,8 @@ import {
   type RewindStatus,
   type RewindTurnStat
 } from './checkpoints'
-import { isCompactionSummary, type CompactStatus } from './compaction'
+import { CLEAR_MARKER, isClearedMarker, isCompactionSummary, type CompactStatus } from './compaction'
+import { clearMarkerIndexAt } from './model-view'
 import { turnRanges, turnToolIds } from './chat-history'
 import {
   activeTurns,
@@ -140,6 +141,18 @@ export type {
 /** 用户自定的对话标题上限（列表里单行省略显示，再长也看不全）。 */
 const TITLE_MAX = 100
 
+/** 最后一条清空标记的下标；没有（或本会话从未清空过）为 -1。 */
+function lastClearedIndex(messages: { role: string; content: unknown }[]): number {
+  for (let i = messages.length - 1; i >= 0; i--) if (isClearedMarker(messages[i] as never)) return i
+  return -1
+}
+
+/** 分支会话的标题：「原标题 · 分支」，按 TITLE_MAX 截断（名字太长列表里会被省略号吃掉后缀）。 */
+function branchTitle(title: string): string {
+  const base = title.trim() || '未命名对话'
+  return `${base} · 分支`.slice(0, TITLE_MAX)
+}
+
 /**
  * 清空一段对话的全部轮次：messages 与所有按轮 / 按 toolUseId 记的边车一并清空，回到刚建档的空对话。
  * 按轮删除删到一轮不剩时走这里，「全部清除」也走这里（见 chat:clear-context）——两者清的就是同一批东西。
@@ -188,7 +201,8 @@ function deleteTurns(s: StoredSession, turnIndices: number[]): void {
   // 删掉会让模型退回去看更早、更长的原文。删轮只删原文，摘要不动。
   const toDelete = new Set<number>()
   for (const k of del)
-    for (let i = ranges[k].start; i < ranges[k].end; i++) if (!isCompactionSummary(old[i])) toDelete.add(i)
+    for (let i = ranges[k].start; i < ranges[k].end; i++)
+      if (!isCompactionSummary(old[i]) && !isClearedMarker(old[i])) toDelete.add(i)
 
   // 删空全部轮：连同前言（压缩摘要等预备区，不属任何轮）一并清空——否则残留孤立前言。
   // 仅「全部轮均被删」才清前言；否则前言随其后仍存活的首轮保留。
@@ -527,7 +541,9 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
           const r = await compactWithStatus(turnId, sessionId, {
             session,
             model: resolveModelRef(session.model, model),
-            signal: controller.signal
+            signal: controller.signal,
+            // 手动 /compact：压缩记录里标 manual（面板按它区分自动与手动）。
+            scope: 'manual'
           })
           status = r.status
           message = r.message
@@ -807,6 +823,80 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
   ipcMain.handle('chat:todos', (_e, sessionId: string): TodoState => {
     const s = getSession(sessionId)
     return todoState(s?.todos, s?.todoCancelled)
+  })
+
+  // ───────────── 清空上下文（不删消息，只插一条边界标记；模型从标记之后开始看）─────────────
+  // 三个 IPC 都返回重建后的展示气泡（渲染层就地替换），与 delete-turns 同一套约定。
+  // 历史正被改写（historyLocked 在跑）时不改，回 null，渲染层提示稍后再来。
+
+  /** 在末尾插一条清空标记：模型之后的请求只看到这之后的全部内容。
+   *  ⚠ IPC 名带 -marker：上游 6f69650 的 chat:clear-context 是「全部清除」（clearAllTurns，删光消息），
+   *  与本功能（不删消息、只插 ⟦deva:clear⟧ 边界标记）同名不同义，故改名区分。 */
+  ipcMain.handle('chat:clear-context-marker', (_e, sessionId: string): DisplayMessage[] | null => {
+    const s = getSession(sessionId)
+    if (!s) return null
+    if (historyLocked(sessionId)) return null
+    s.messages.push({ role: 'user', content: CLEAR_MARKER })
+    // 上一轮的真实输入量描述的是「清空前」的长历史，留着会让下一轮误触发压缩、上下文占用也显示旧值。
+    s.lastInputTokens = undefined
+    // 撤销回滚的快照描述的是旧的模型视图，清空后失效。
+    pendingUndo.delete(sessionId)
+    saveProject(sessionId)
+    return displayOf(s)
+  })
+
+  /** 撤销最后一次清空：把那条标记从记录里摘掉，模型视图随之退回清理前。 */
+  ipcMain.handle('chat:undo-clear', (_e, sessionId: string): DisplayMessage[] | null => {
+    const s = getSession(sessionId)
+    if (!s) return null
+    if (historyLocked(sessionId)) return null
+    const idx = lastClearedIndex(s.messages)
+    if (idx < 0) return null
+    s.messages.splice(idx, 1)
+    s.lastInputTokens = undefined
+    saveProject(sessionId)
+    return displayOf(s)
+  })
+
+  /**
+   * 从某一条清空处分出一条新会话：新会话继承「那次清空之前」的全部历史（不含该标记本身），
+   * 于是用户能回到那条时间线上继续原先的对话；当前会话保持已清空的状态不变。
+   *
+   * `at` = 清空标记在记录里的绝对下标（界面的 cleared 块的 `count`）；不传 / 无效 → 最后一条清空。
+   * 切片里更早的清空标记仍在 → 新会话的模型视图从那条更早的标记之后开始，即「第 k 次清空之前」的状态。
+   *
+   * 边车（asks/plans/…）跟着一起深拷贝：`slice(0, idx)` 是清空前的完整历史，其中所有 toolUseId 都在，
+   * 所以这些按 toolUseId 归属的记录可以直接带过去。**不带**的几项（requestLog / compactLog / compacted /
+   * checkpoints 等）要么描述当前会话的度量，要么指向旧会话的磁盘文件，带过去只会显示别人的数字或找不到文件。
+   * notices 按锚点过滤：`after` 落在切片之外的丢掉（否则分支会话里带着指向不存在位置的提示）。
+   */
+  ipcMain.handle('chat:branch-from-clear', (_e, sessionId: string, at?: number): { id: string } | null => {
+    const s = getSession(sessionId)
+    if (!s) return null
+    const idx = clearMarkerIndexAt(s.messages, at)
+    if (idx < 0) return null
+    const id = genId('sess')
+    // ⚠ 必须判空：边车字段大多是「有才写」的可选字段，`JSON.parse(JSON.stringify(undefined))` 会抛
+    //   「"undefined" is not valid JSON」→ 分支按钮对没有该边车的会话会直接报错。
+    const clone = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T))
+    const ns = ensureSession(id, {
+      ...(s.personaId ? { personaId: s.personaId } : {}),
+      ...(s.focusRoot ? { focusRoot: s.focusRoot } : {}),
+      ...(s.model ? { model: s.model } : {}),
+      ...(s.effort ? { effort: s.effort } : {})
+    })
+    ns.title = branchTitle(s.title)
+    ns.messages = clone(s.messages.slice(0, idx))
+    ns.asks = clone(s.asks)
+    ns.plans = clone(s.plans)
+    ns.proposals = clone(s.proposals)
+    ns.summaries = clone(s.summaries)
+    ns.durations = clone(s.durations)
+    ns.autotasks = clone(s.autotasks)
+    ns.notices = clone(s.notices?.filter((nt) => nt.after <= idx))
+    ns.todos = clone(s.todos)
+    saveProject(id)
+    return { id }
   })
 
   // 用户在面板里手动取消当前清单（不再进行）：胶囊收起，并在下一条消息里告知模型（todoCancelNote）。

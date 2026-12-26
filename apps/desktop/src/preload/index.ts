@@ -3,6 +3,7 @@ import type { EffortLevel } from '../shared/effort'
 import type { UpdateState } from '../shared/update'
 import type { DeliverableInfo } from '../shared/deliverables'
 import type { PhoneLinkResult, PhonePairedEvent, PhoneQrResult, PhoneState, PhoneVia } from '../shared/phone'
+import type { InsightOverview, InsightTallies } from '../shared/insight'
 import type { AgentDraft, AutotaskDraft } from '../shared/drafts'
 import type { BrowserLiveFrame, BrowserUiState } from '../shared/browser'
 import type {
@@ -869,11 +870,60 @@ const api = {
      */
     clearContext: (sessionId: string, workspaceRoot: string | null): Promise<DisplayMessage[] | null> =>
       ipcRenderer.invoke('chat:clear-context', sessionId, workspaceRoot),
+    /**
+     * 清空上下文：在记录末尾插一条边界标记（不删消息），模型之后的请求只看到标记之后的内容。
+     * 返回重建后的展示气泡；对话正在进行 / 压缩 / 回滚时不改，回 null。
+     */
+    clearContextMarker: (sessionId: string): Promise<DisplayMessage[] | null> =>
+      ipcRenderer.invoke('chat:clear-context-marker', sessionId),
+    /** 撤销最后一次清空（摘掉那条标记，模型视图退回清理前）。返回重建后的展示气泡；没有可撤的标记时回 null。 */
+    undoClear: (sessionId: string): Promise<DisplayMessage[] | null> =>
+      ipcRenderer.invoke('chat:undo-clear', sessionId),
+    /**
+     * 从某一条清空处分出新会话（继承那次清空之前的全部历史），返回新会话 id；没有清空标记时回 null。
+     * `at` = 清空标记在记录里的绝对下标（cleared 块的 count）；省略 = 最后一条清空。
+     */
+    branchFromClear: (sessionId: string, at?: number): Promise<{ id: string } | null> =>
+      ipcRenderer.invoke('chat:branch-from-clear', sessionId, at),
     /** 待办清单：某会话的当前状态（切到该会话时拉取，此后的变化走 todos 事件）。 */
     todos: (sessionId: string): Promise<TodoState> => ipcRenderer.invoke('chat:todos', sessionId),
-    /** 上下文占用：按 modelRef（本对话生效模型）算窗口与压缩线；模型解析不了回 null。 */
-    contextUsage: (sessionId: string, modelRef: string): Promise<ContextUsage | null> =>
+    /**
+     * 上下文占用快照（输入框的用量胶囊 + 上下文透视面板）：本轮真实输入 token / 生效窗口 / 自动压缩线 /
+     * 提示词构成 / 逐请求记录 / 时间账 / 压缩记录。会话尚未落库（草稿会话）或模型解析不了回 null。
+     * modelRef（本对话生效模型 `"providerId:modelId"`）可省：不传则按会话落库的模型。
+     */
+    contextUsage: (sessionId: string, modelRef?: string): Promise<ContextUsage | null> =>
       ipcRenderer.invoke('chat:context-usage', sessionId, modelRef),
+    /**
+     * 「内容明细」的原文，按需取：系统提示词原文与每个工具的 spec 各约 45 KB，从前常驻在快照里、
+     * 每轮都下推。现在只在用户点开面板里的「系统提示词」或某个工具时取一次。
+     * 新会话返回空对象（面板显示「这一轮没记下原文」，不假装有）。
+     */
+    contextDetail: (sessionId: string): Promise<{ systemText?: string; toolSpecText?: Record<string, string> }> =>
+      ipcRenderer.invoke('chat:context-detail', sessionId),
+    /**
+     * 「推理」原文：thinking 文本只落盘不发模型，也不在展示块里 —— 浏览器点开「推理」时按需取
+     * （返回全集预览与 token，不传几 MB 全文）；传 wantIndex 则取该条的全文。
+     */
+    contextReasoning: (
+      sessionId: string,
+      wantIndex?: number
+    ): Promise<{ items: { label: string; chars: number; tokens: number }[] } | { text: string }> =>
+      ipcRenderer.invoke('chat:context-reasoning', sessionId, wantIndex),
+    /** 「思考随步骤的增添」：每步的思考 token（按轮分组，带 at/output 尽量对齐 requestLog）。 */
+    contextReasoningSteps: (
+      sessionId: string
+    ): Promise<{ steps: { turn: number; step: number; tokens: number; at?: number; output?: number }[] }> =>
+      ipcRenderer.invoke('chat:context-reasoning-steps', sessionId),
+    /**
+     * 设置本对话的自动压缩触发比例（0～1）；null = 恢复默认（跟随全局 / 按窗口算）。
+     * 立即落库并对下一轮生效（不必重启，也不必等一次压缩）。
+     */
+    setCompactRatio: (req: {
+      sessionId: string
+      ratio: number | null
+    }): Promise<Extract<ChatStreamEvent, { type: 'context_usage' }> | null> =>
+      ipcRenderer.invoke('chat:set-compact-ratio', req),
     /** 手动取消当前清单（回合进行中不受理）：胶囊收起，下一条消息告知模型。返回取消后的状态。 */
     cancelTodoList: (sessionId: string): Promise<TodoState> =>
       ipcRenderer.invoke('chat:todo-cancel', sessionId),
@@ -1220,6 +1270,15 @@ const api = {
       ipcRenderer.on('remote:scan', listener)
       return () => ipcRenderer.removeListener('remote:scan', listener)
     }
+  },
+  /**
+   * 跨会话洞察页（左栏「洞察」tab）。
+   * 两条分开：首屏要的（会话列表 / KPI / 7 天柱 / 8 周热力图 / 工具排行）走 overview；
+   * 要额外读 messages 与压缩分片的技能 / 命令统计走 tallies，滚到那块再拉。
+   */
+  insight: {
+    overview: (): Promise<InsightOverview> => ipcRenderer.invoke('insight:overview'),
+    tallies: (): Promise<InsightTallies> => ipcRenderer.invoke('insight:tallies')
   },
   /** Deva 手机版（「手机」面板里，用户添加后才有，最多一个）。 */
   phone: {
