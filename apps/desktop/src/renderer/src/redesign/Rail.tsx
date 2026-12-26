@@ -10,7 +10,6 @@ import {
   ArrowUpToLine,
   ChevronRight,
   Cog,
-  Eraser,
   Folder,
   FolderMinus,
   Globe,
@@ -225,7 +224,6 @@ export function Rail({
   onArchiveThread,
   onUnarchiveThread,
   onDeleteThread,
-  onClearThreadContext,
   onDeletePersona,
   onReorderPersonas,
   boundTasks,
@@ -254,8 +252,6 @@ export function Rail({
   onArchiveThread: (id: string, title: string) => void
   onUnarchiveThread: (id: string) => void
   onDeleteThread: (id: string, title: string) => void
-  /** 全部清除：清空这条对话的全部上下文（对话本身留着，名字回到自动标题）。 */
-  onClearThreadContext: (id: string, title: string) => void
   onDeletePersona: (id: string, name: string) => void
   onReorderPersonas: (ids: string[]) => void
   /** 绑定在各主对话上的定时任务（主对话行上打闹钟徽标）。 */
@@ -791,11 +787,6 @@ export function Rail({
                     onClick: () => onUnarchiveThread(menu.id)
                   },
                   {
-                    label: t('cf.clearContext'),
-                    icon: <Eraser size={14} />,
-                    onClick: () => onClearThreadContext(menu.id, menu.title)
-                  },
-                  {
                     label: t('cf.deleteChat'),
                     icon: <Trash2 size={14} />,
                     danger: true,
@@ -826,14 +817,6 @@ export function Rail({
                       setArchiveHint((n) => n + 1)
                       onArchiveThread(menu.id, menu.title)
                     }
-                  },
-                  {
-                    label: t('cf.clearContext'),
-                    icon: <Eraser size={14} />,
-                    // 进行中不清（同归档：改写正被 Agent 循环原地改写的 messages），灰显 + 悬停说明。
-                    disabled: sessionStates[menu.id]?.streaming === true,
-                    title: sessionStates[menu.id]?.streaming ? t('cf.clearContextBusy') : undefined,
-                    onClick: () => onClearThreadContext(menu.id, menu.title)
                   },
                   {
                     label: t('cf.deleteChat'),

@@ -135,6 +135,11 @@ export interface ChatInsertRequest {
   model: ChatModelConfig
   /** 随这条消息带的附件；只有附件、没有文字也能插入。 */
   attachments?: InsertAttachment[]
+  /**
+   * 立即插入：不等当前步骤结束，直接中断本轮（停掉正在进行的思考 / 生成 / 工具执行，与按停止键同一条链路），
+   * 把本条消息作为下一轮立刻发出。缺省走上面的常规插入。
+   */
+  immediate?: boolean
 }
 
 /**
@@ -572,8 +577,11 @@ export type ChatStreamEvent =
    * 回合被停止或出错，待送达的插入消息不再发出（会话级，空 turnId）：渲染层把 text 与附件放回该对话的输入框。
    */
   | { type: 'inserts_returned'; text: string; attachments?: InsertAttachment[] }
-  /** durationMs：本轮耗时（扣除等用户处置的时间），渲染层据此给工作过程折叠条显示「已处理 X」。 */
-  | { type: 'done'; stopReason: StopReason; durationMs?: number }
+  /**
+   * durationMs：本轮耗时（扣除等用户处置的时间），渲染层据此给工作过程折叠条显示「已处理 X」。
+   * interrupted：本轮被插入的消息打断，紧接着会以那条消息起新一轮——渲染层不补「已中止」提示。
+   */
+  | { type: 'done'; stopReason: StopReason; durationMs?: number; interrupted?: boolean }
   /**
    * 成员交差已记进主对话、以成员的身份显示（会话级，空 turnId；见 commitMemberReports）：渲染层从主进程重载该对话。
    */

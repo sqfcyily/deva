@@ -483,7 +483,7 @@ interface ChatContextValue {
    * 回合恰好已经结束则改走普通发送。返回是否发出（false 时原因已 toast，调用方把文字与附件放回输入框）。
    * 可以带附件，只有附件没有文字也行。
    */
-  insert: (text: string, attachments?: SendAttachment[]) => Promise<boolean>
+  insert: (text: string, attachments?: SendAttachment[], immediate?: boolean) => Promise<boolean>
   /** 当前会话待送达的插入消息（输入框上方的胶囊），按插入先后。 */
   pendingInserts: PendingInsertInfo[]
   /** 当前（主）对话里还有成员在做、等主角色汇总的派发组（对话末尾的「前端、后端已完成」提示）。 */
@@ -899,6 +899,7 @@ function hasVisibleAnswer(blocks: ChatBlock[]): boolean {
  *   通篇为空才补一条「被拒绝」。**绝不并入空回合**：那会把拒绝谎报成上下文问题，误导排查；
  * - 自然结束（end_turn/stop）却通篇无可见回复：本轮未产生回复（原因不确定，文案不臆断）；
  * - aborted（用户主动停止）：标一条「已中止」——中止前的半截内容会随历史保留，得看得出是被打断的；
+ *   interrupted（被「立即插入」的消息打断，马上接着起下一轮）不补：那不是用户要停下来；
  * - step_limit（定时任务达到步数上限）：标一条「已达到步数上限」——任务可能没做完；
  * - repeated（同一工具同参数同结果连续出现到上限，被停下）：标一条说明；
  * - degenerate（回复陷入逐字复读，重试后仍如此，被停下）：标一条说明；
@@ -906,8 +907,9 @@ function hasVisibleAnswer(blocks: ChatBlock[]): boolean {
  * 与主进程 recordTurnNotice / runScheduledTurn 同一套规则，故重开对话后所见一致。
  * 无需补提示时返回原数组引用（updateLastAssistant 据引用相等短路，不触发无谓重渲染）。
  */
-function appendTerminalNotice(blocks: ChatBlock[], stopReason: string): ChatBlock[] {
-  if (stopReason === 'aborted') return [...blocks, { kind: 'notice', code: 'aborted' }]
+function appendTerminalNotice(blocks: ChatBlock[], stopReason: string, interrupted?: boolean): ChatBlock[] {
+  if (stopReason === 'aborted')
+    return interrupted ? blocks : [...blocks, { kind: 'notice', code: 'aborted' }]
   if (stopReason === 'step_limit') return [...blocks, { kind: 'notice', code: 'step_limit' }]
   if (stopReason === 'repeated') return [...blocks, { kind: 'notice', code: 'repeated' }]
   if (stopReason === 'degenerate') return [...blocks, { kind: 'notice', code: 'degenerate' }]
@@ -946,6 +948,14 @@ function setLastDuration(list: ChatMessage[], durationMs: number | undefined): C
 function dropEmptyAssistantTail(list: ChatMessage[]): ChatMessage[] {
   const last = list[list.length - 1]
   return last?.role === 'assistant' && last.blocks.length === 0 ? list.slice(0, -1) : list
+}
+
+/** 末条助手消息没有可见回复（空 / 只有思考块）则去掉；否则原样返回。用于被「立即插入」打断的那一轮。 */
+function dropEmptyAnswerTail(list: ChatMessage[]): ChatMessage[] {
+  const last = list[list.length - 1]
+  if (last?.role !== 'assistant') return list
+  const visible = last.blocks.some((b) => b.kind !== 'thinking')
+  return visible ? list : list.slice(0, -1)
 }
 
 /**
@@ -1576,14 +1586,18 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
             compacting: false,
             // /compact：撤掉预留的空助手位（结果已 toast，不补空回合提示）。否则先收敛仍未决的
             // 交互卡（用户中断时最常见），再据终止原因补「中断说明」：截断/空回合给出可见提示，正常回合原样短路。
+            // 被「立即插入」打断的（interrupted）：不补中断说明，且把还没有任何可见内容的助手位撤掉
+            // （只思考到一半就被打断的那轮不留空壳）——紧接着那条插话会以新一轮的用户气泡接上。
             messages: compactDrop
               ? dropEmptyAssistantTail(r.messages)
-              : setLastDuration(
-                  updateLastAssistant(settleOpenCards(r.messages), (b) =>
-                    appendTerminalNotice(b, ev.stopReason)
-                  ),
-                  ev.durationMs
-                )
+              : ev.interrupted
+                ? dropEmptyAnswerTail(settleOpenCards(r.messages))
+                : setLastDuration(
+                    updateLastAssistant(settleOpenCards(r.messages), (b) =>
+                      appendTerminalNotice(b, ev.stopReason)
+                    ),
+                    ev.durationMs
+                  )
           }))
           // 压缩过：以主进程为准重载（画出压缩提示、刷新图片 ref）。主进程在发 done 后同步补记终态提示并落盘，
           // 早于本层 loadSession 请求到达，故重载拿到的已含本轮 notices。
@@ -2019,7 +2033,12 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
     }
 
     // 回合进行中插入（见 ChatContextValue.insert）。模型只在来不及送达、改作下一轮发出时用作回落，解析同 send。
-    const insert = async (text: string, attachments?: SendAttachment[]): Promise<boolean> => {
+    // immediate：不等当前步骤结束，直接中断本轮、把这条消息作为下一轮立刻发出（见主进程 insertMessage）。
+    const insert = async (
+      text: string,
+      attachments?: SendAttachment[],
+      immediate?: boolean
+    ): Promise<boolean> => {
       const sid = sessionIdRef.current
       const body = text.trim()
       const atts = attachments ?? []
@@ -2043,7 +2062,8 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
             baseURL: model.provider.apiHost,
             model: model.model.id
           },
-          ...(atts.length ? { attachments: atts } : {})
+          ...(atts.length ? { attachments: atts } : {}),
+          ...(immediate ? { immediate: true } : {})
         })
         if (r.ok) return true
         // 回合恰好已经结束：照常发出，开始新的一轮。

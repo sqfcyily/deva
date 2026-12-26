@@ -693,7 +693,6 @@ export function ChatFirstShell(): React.JSX.Element {
               onArchiveThread={archiveThread}
               onUnarchiveThread={(id) => setArchived(id, false)}
               onDeleteThread={deleteThread}
-              onClearThreadContext={clearThreadContext}
               onDeletePersona={deletePersona}
               onReorderPersonas={reorderPersonas}
               boundTasks={boundTasks}

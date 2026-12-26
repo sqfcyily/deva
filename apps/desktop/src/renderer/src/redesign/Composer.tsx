@@ -609,7 +609,8 @@ export const Composer = memo(function Composer({
       }))
 
   // 插入当前轮：清空输入框交给主进程，当前步骤结束后送达；没插进去（原因已 toast）就把文字与附件放回（引用回到引用条）。
-  const insertNow = (): void => {
+  // immediate（立即插入）：不等当前步骤结束，直接中断本轮、把这条消息作为下一轮立刻发出。
+  const insertNow = (immediate = false): void => {
     const text = composer.getText()
     const q = quote
     const atts = sendable()
@@ -623,14 +624,14 @@ export const Composer = memo(function Composer({
     composer.clearHistory()
     setPending([])
     setQuote('')
-    void onInsert(full, atts).then((ok) => {
+    void onInsert(full, atts, immediate).then((ok) => {
       if (!ok) restoreToComposer(sid, full, atts)
     })
   }
 
-  const submit = (): void => {
+  const submit = (immediate = false): void => {
     if (streaming) {
-      insertNow()
+      insertNow(immediate)
       return
     }
     const text = composer.getText()
@@ -699,9 +700,16 @@ export const Composer = memo(function Composer({
       lastEscRef.current = now
       return false
     }
-    if (key !== 'enter' || !plain) return false // 其余交给编辑器（Shift+Enter 换行）
+    if (key !== 'enter') return false // 其余交给编辑器（Shift+Enter 换行）
+    // Ctrl+Enter（macOS 的 ⌘+Enter）＝ 立即插入：回合进行中才有效，否则与 Enter 同义。
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault()
+      submit(true)
+      return true
+    }
+    if (!plain) return false
     e.preventDefault()
-    submit()
+    submit(false)
     return true
   }
 
@@ -972,14 +980,25 @@ export const Composer = memo(function Composer({
                 有文字时不出停止，要停先清空输入框。 */}
             {streaming ? (
               canInsert ? (
-                <button
-                  className="cf-send"
-                  type="button"
-                  title={t('cf.insert.hint').replace('{name}', name)}
-                  onClick={insertNow}
-                >
-                  {t('cf.send')}
-                </button>
+                <>
+                  <button
+                    className="cf-send"
+                    type="button"
+                    title={t('cf.insert.hint').replace('{name}', name)}
+                    onClick={() => insertNow()}
+                  >
+                    {t('cf.send')}
+                  </button>
+                  {/* 立即插入：中断正在进行的思考 / 生成 / 工具执行，马上把这条消息作为下一轮发出。 */}
+                  <button
+                    className="cf-send cf-send--now"
+                    type="button"
+                    title={t('cf.insert.nowHint').replace('{name}', name)}
+                    onClick={() => insertNow(true)}
+                  >
+                    {t('cf.insert.now')}
+                  </button>
+                </>
               ) : (
                 <button
                   className="cf-send is-stop"
@@ -992,7 +1011,7 @@ export const Composer = memo(function Composer({
                 </button>
               )
             ) : (
-              <button className="cf-send" type="button" disabled={!canSend} onClick={submit}>
+              <button className="cf-send" type="button" disabled={!canSend} onClick={() => submit(false)}>
                 {t('cf.send')}
               </button>
             )}

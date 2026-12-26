@@ -1368,7 +1368,9 @@ const zhCN: MessageTree = {
       pendingHint: '当前步骤结束后送达',
       count: '{n} 条',
       files: '{n} 个附件',
-      withdraw: '撤回'
+      withdraw: '撤回',
+      now: '立即插入',
+      nowHint: '立即插入（Ctrl+Enter）：中断当前的思考或执行，马上交给 {name}'
     },
     newline: '换行',
     cancel: '取消',
@@ -1412,7 +1414,6 @@ const zhCN: MessageTree = {
     /** 全部清除（清空上下文、对话本身留着）。 */
     clearContext: '全部清除',
     clearContextConfirm: '清空后这段对话的全部消息与上下文都会被移除，对话本身保留。无法恢复。',
-    clearContextBusy: '对话进行中，结束或停止后才能清除',
     clearContextDone: '已清空这段对话的上下文',
     clearContextFailed: '对话正在进行中，请等它结束后再清除。',
     select: '选择',
@@ -2918,7 +2919,9 @@ const en: MessageTree = {
       pendingHint: 'Delivered after the current step',
       count: '{n} messages',
       files: '{n} attachments',
-      withdraw: 'Withdraw'
+      withdraw: 'Withdraw',
+      now: 'Insert now',
+      nowHint: 'Insert now (Ctrl+Enter): stop the current thinking or tool run and send this to {name} right away'
     },
     newline: 'newline',
     cancel: 'Cancel',
@@ -2960,7 +2963,6 @@ const en: MessageTree = {
     clearContext: 'Clear all',
     clearContextConfirm:
       'All messages and context in this chat will be removed. The chat itself stays. This cannot be undone.',
-    clearContextBusy: 'This chat is running. Stop it or wait until it finishes to clear it.',
     clearContextDone: 'Cleared the context of this chat',
     clearContextFailed: 'This chat is busy right now. Clear it when it finishes.',
     select: 'Select',
