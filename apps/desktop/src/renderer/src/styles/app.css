@@ -4775,6 +4775,54 @@ button.projmenu__item:disabled {
   color: var(--fg-muted);
   font-size: 10px;
 }
+/* 失效提醒：与能力标签并列，但用警告色区分「这不是一个能力标签」 */
+.model-row__missing {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+  font-size: 10px;
+  white-space: nowrap;
+  cursor: help;
+}
+/* 核对模型清单：按钮 + 结果文案一行 */
+.provider-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 620px;
+  margin: calc(-1 * var(--space-3)) 0 var(--space-5);
+}
+.provider-check__btn {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.provider-check__btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.provider-check__btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.provider-check__text {
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.provider-check__text.is-fail {
+  color: var(--warning);
+}
 /* 改过显示名时，名称后附真实模型 ID */
 .model-row__id {
   min-width: 0;
