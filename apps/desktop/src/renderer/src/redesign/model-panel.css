@@ -292,3 +292,28 @@
   font-weight: 400;
   color: var(--fg-subtle);
 }
+
+/* 上下文卡片里的「清空上下文」按钮（ClearContextButton.tsx）：格线隔开，居中，危险色描边 */
+.cf-mp__clear {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: center;
+}
+.cf-mp__clear-btn {
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, #e5674a 45%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, #e5674a 8%, var(--bg-inset));
+  font-size: 12px;
+  color: #e5674a;
+  cursor: pointer;
+}
+.cf-mp__clear-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, #e5674a 16%, var(--bg-inset));
+}
+.cf-mp__clear-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -64,6 +64,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { useI18n } from '../../i18n/i18n'
+import { fill } from '../../redesign/memory-editor'
 import { REPEAT_STOP, TASK_MAX_STEPS } from '../../../../shared/limits'
 import { useExtensions } from '../../store/extensions'
 import { useChatState } from '../../store/chat'
@@ -659,6 +660,7 @@ export function BlockView({
   if (block.kind === 'step') return null
 
   if (block.kind === 'compaction') return <CompactionNotice summary={block.summary} first={block.first} />
+  if (block.kind === 'cleared') return <ClearNotice count={block.count} />
 
   // notice：回合终止说明（中止 / 截断 / 空回合等），一行灰字配黄色图标，区别于红色错误
   if (block.kind === 'notice') {
@@ -1697,6 +1699,48 @@ function TimelineMount({ block }: { block: Extract<ChatBlock, { kind: 'mount' }>
  * 摘要正文默认折叠、点开才看——它是写给模型的上下文，不该以角色的口吻整段摊在对话里。
  * first = 前面没有任何消息（旧版压缩删掉了原文）：改写「较早的对话已压缩为摘要」，也不画分隔线。
  */
+/**
+ * 清空上下文分隔线（见 `DisplayBlock` 的 `cleared`）。
+ *
+ * 清空不删消息：这条线之上的一切仍留在对话里、可以往回看，只是**不再发给模型**了。
+ * `showActions` 只给「最后一条清空标记」开（其后若还有清空，那才是当前有效的边界），
+ * 否则每清一次都留一排能点的按钮，分不清哪条是活的。
+ */
+export function ClearNotice({
+  count,
+  showActions = false,
+  onUndo,
+  onBranch
+}: {
+  count: number
+  showActions?: boolean
+  onUndo?: () => void
+  onBranch?: () => void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  return (
+    <div className="msg__cleared">
+      <div className="msg__cleared-line">
+        <span className="msg__cleared-text">{fill(t('chat.notice.cleared'), { n: count })}</span>
+        {showActions && (
+          <span className="msg__cleared-acts">
+            {onUndo && (
+              <button type="button" className="msg__cleared-btn" onClick={onUndo}>
+                {t('chat.notice.clearedUndo')}
+              </button>
+            )}
+            {onBranch && (
+              <button type="button" className="msg__cleared-btn" onClick={onBranch}>
+                {t('chat.notice.clearedBranch')}
+              </button>
+            )}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function CompactionNotice({ summary, first = false }: { summary: string; first?: boolean }): React.JSX.Element {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)

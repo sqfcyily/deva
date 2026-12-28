@@ -87,7 +87,9 @@ export function ChatFirstShell(): React.JSX.Element {
     setArchived,
     deleteSessions,
     deleteTurns,
-    clearContext,
+    clearAllContext,
+    undoClear,
+    branchFromClear,
     mountFocus,
     respondAsk,
     respondPlan,
@@ -520,7 +522,7 @@ export function ChatFirstShell(): React.JSX.Element {
         confirmText: t('cf.clearContext')
       })
       if (!ok) return
-      const done = await clearContext(id)
+      const done = await clearAllContext(id)
       if (done) toast.show({ message: t('cf.clearContextDone') })
       else toast.show({ variant: 'warning', message: t('cf.clearContextFailed') })
     })()
@@ -734,6 +736,8 @@ export function ChatFirstShell(): React.JSX.Element {
                 onMountReq={respondMount}
                 onOpenProposal={openProposal}
                 onOpenAutotask={openAutotask}
+                onUndoClear={() => void undoClear()}
+                onBranchFromClear={() => void branchFromClear()}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 onClearContext={clearCurrentContext}
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}

@@ -102,6 +102,16 @@ function GeneralPane(): React.JSX.Element {
     setCloseToTray(next)
     void window.deva?.config?.set?.({ closeToTray: next })
   }
+  // 「轮次内保留思考」（config.carryThinking，默认关）：开时本轮次内每步的思考回传给模型
+  // （见 model-view.ts 的 lapStartOf / stripThinkingBeforeLap），换轮次即丢弃。
+  const [carryThinking, setCarryThinking] = useState<boolean>(
+    () => window.deva?.config?.getSync?.().carryThinking === true
+  )
+  const toggleCarryThinking = (): void => {
+    const next = !carryThinking
+    setCarryThinking(next)
+    void window.deva?.config?.set?.({ carryThinking: next })
+  }
   // 文字大小：点选即生效（写 <html data-chat-fs>）并落盘，见 theme/chatFontSize.ts
   const [chatFontSize, setChatFontSize] = useState<ChatFontSize>(readChatFontSize)
   const pickChatFontSize = (v: string): void => {
@@ -150,6 +160,12 @@ function GeneralPane(): React.JSX.Element {
               { v: 'xl', label: t('settings.chatFontXl') }
             ]}
           />
+        </div>
+        <div className="cf-set__row">
+          <div className="cf-set__label" title={t('settings.carryThinkingHint')}>
+            {t('settings.carryThinking')}
+          </div>
+          <Toggle on={carryThinking} onChange={toggleCarryThinking} />
         </div>
         {isWin && (
           <div className="cf-set__row">

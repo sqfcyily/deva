@@ -209,6 +209,12 @@ export interface StoredSession {
    * 注入即清空（展示层取最后一个 text 块，故不出现在气泡里）。
    */
   restoreNote?: string
+  /**
+   * 上一轮**没走到收尾**（进程崩溃 / 被强杀 / 关窗时正跑到一半）：`runTurn` 开轮时置 true，走到
+   * finally 收尾时清掉。下一次起轮若读到它仍为 true，说明那一轮是「被打断」的——
+   * 「继续」仍算同一轮次（见 model-view.ts 的 lapStartOf），「轮次内保留思考」的边界据此不划断。
+   */
+  turnOpen?: boolean
 }
 
 /** 回合终态提示（持久化边车项）。见 StoredSession.notices。 */

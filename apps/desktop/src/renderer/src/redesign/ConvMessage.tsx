@@ -15,6 +15,7 @@ import { isQuoteLine } from '../../../shared/quote'
 import { useI18n } from '../i18n/i18n'
 import {
   BlockView,
+  ClearNotice,
   CompactionNotice,
   DeliveryCards,
   LiveThinkingWindow,
@@ -290,7 +291,10 @@ export const ConvMessage = memo(function ConvMessage({
   onPlan,
   onMountReq,
   onOpenProposal,
-  onOpenAutotask
+  onOpenAutotask,
+  isLastClear,
+  onUndoClear,
+  onBranchFromClear
 }: {
   msg: ChatMessage
   /** 成员交差的回复：标题行（「前端已完成：任务」）单独画、前面带成员的小头像（msg 里已去掉这一行）。 */
@@ -318,6 +322,10 @@ export const ConvMessage = memo(function ConvMessage({
   onMountReq: (key: string, path: string | null) => void
   onOpenProposal: (block: Extract<ChatBlock, { kind: 'agentcard' }>) => void
   onOpenAutotask: (taskId: string) => void
+  /** 本条是不是「最后一条清空标记」（只有它显示撤销 / 分支按钮）。 */
+  isLastClear?: boolean
+  onUndoClear?: () => void
+  onBranchFromClear?: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
   // 「工作过程」是否展开：进行中与结束后都默认收起；用户点开后在本次挂载内保持（跨过回合结束也不变）。
@@ -405,6 +413,20 @@ export const ConvMessage = memo(function ConvMessage({
     return (
       <div className="cf-msg is-compaction" data-turn={dataTurn}>
         <CompactionNotice summary={only.summary} first={only.first} />
+      </div>
+    )
+  }
+  // 清空上下文分隔线：之上是仍然可见但不再发给模型的旧消息。
+  // 只有「最后一条清空标记」才带操作按钮——清空过多次时，只有最新那条是当前有效的边界。
+  if (msg.role === 'assistant' && only?.kind === 'cleared') {
+    return (
+      <div className="cf-msg is-cleared" data-turn={dataTurn}>
+        <ClearNotice
+          count={only.count}
+          showActions={isLastClear}
+          onUndo={onUndoClear}
+          onBranch={onBranchFromClear}
+        />
       </div>
     )
   }
