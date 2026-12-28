@@ -39,6 +39,19 @@ export function isClearedMarker(m: Message): boolean {
   return m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(CLEAR_MARKER)
 }
 
+/**
+ * 回合进行中用户插入的消息标记前缀（见 compaction.ts 的 insertText）：以 user 消息（单独一条或附在工具结果之后）
+ * 交给模型。它不算一轮起点、不渲染成用户气泡，而是当前助手执行步骤里的一个节点。
+ */
+export const INSERT_MARKER = '⟦deva:insert⟧'
+
+/** 该消息是否包含插入消息（用户回合进行中补发的消息）。 */
+export function isInsertMessage(m: Message): boolean {
+  if (m.role !== 'user') return false
+  if (typeof m.content === 'string') return m.content.startsWith(INSERT_MARKER)
+  return m.content.some((p) => p.type === 'text' && p.text.startsWith(INSERT_MARKER))
+}
+
 export function hasToolResult(m: Message): boolean {
   return typeof m.content !== 'string' && m.content.some((p) => p.type === 'tool_result')
 }
@@ -54,7 +67,8 @@ export function isGenuineUserTurn(m: Message): boolean {
     !hasToolResult(m) &&
     !isCompactionSummary(m) &&
     !isAutoNudge(m) &&
-    !isClearedMarker(m)
+    !isClearedMarker(m) &&
+    !isInsertMessage(m)
   )
 }
 

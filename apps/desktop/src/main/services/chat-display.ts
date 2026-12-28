@@ -397,6 +397,28 @@ export function toDisplayMessages(
       return
     }
 
+    // 回合内「立即插入」形成的单独 user 消息（不含 tool_result）：同样作为执行步骤里的节点并入当前助手气泡，
+    // 不断开合并链（其后的助手回复仍属同一条气泡）。
+    const insertedTexts = parts
+      .filter((p): p is Extract<ContentPart, { type: 'text' }> => p.type === 'text')
+      .map((p) => insertBody(p.text))
+      .filter((t): t is string => t !== null)
+    if (insertedTexts.length > 0) {
+      if (!lastAssistant) {
+        const msg: Extract<DisplayMessage, { role: 'assistant' }> = { role: 'assistant', blocks: [] }
+        out.push(msg)
+        lastAssistant = msg
+      }
+      const attachments = insertAttachmentChips(parts, curIndex)
+      for (const inserted of insertedTexts)
+        lastAssistant.blocks.push({
+          kind: 'insert',
+          text: plainTaskText(inserted),
+          ...(attachments.length ? { attachments } : {})
+        })
+      return
+    }
+
     // 真实用户消息（可能带附件）：附件在前、提问正文在最后一个 text 块
     const textParts = parts.filter((p): p is Extract<ContentPart, { type: 'text' }> => p.type === 'text')
     const atts = attachmentChips(parts, curIndex, textParts[textParts.length - 1])

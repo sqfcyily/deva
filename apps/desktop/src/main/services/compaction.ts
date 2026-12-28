@@ -9,6 +9,7 @@ import { stubLongInforms } from './handoff'
 import { findRepetition } from './repetition'
 import {
   COMPACT_MARKER,
+  INSERT_MARKER,
   isAutoNudge,
   isGenuineUserTurn,
   lastTurnStart,
@@ -47,6 +48,7 @@ export {
   AUTO_MARKER,
   CLEAR_MARKER,
   COMPACT_MARKER,
+  INSERT_MARKER,
   isAutoNudge,
   isClearedMarker,
   isCompactionSummary,
@@ -64,12 +66,11 @@ export {
 export const NOTIFY_MARKER = '⟦deva:notify⟧'
 
 /**
- * 插入消息的标记前缀：回合进行中用户发来的消息，以一个 text 块附在某步工具结果之后交给模型（见 chat.ts 的
- * pendingInserts）。它**不算一轮起点**（所在的 user 消息含 tool_result），展示为执行步骤里的一个节点。
+ * 插入消息交给模型的文本（标记定义见 model-view.ts 的 INSERT_MARKER）。
+ * 回合进行中用户发来的消息，以一个 text 块附在某步工具结果之后、或单独一条 user 消息交给模型
+ * （见 chat.ts 的 pendingInserts）；不算一轮起点，展示为执行步骤里的一个节点。
  * 格式：标记 + 写给模型的一行说明 + 换行 + 用户原文。
  */
-export const INSERT_MARKER = '⟦deva:insert⟧'
-
 /** 插入消息交给模型的完整文本。 */
 export function insertText(body: string, en: boolean): string {
   const note = en
@@ -400,6 +401,11 @@ export function buildTranscript(
     }
     const label = m.role === 'user' ? U : A
     if (typeof m.content === 'string') {
+      if (m.content.startsWith(INSERT_MARKER)) {
+        const body = insertBody(m.content)
+        if (body?.trim()) lines.push(`${U}: ${body}`)
+        continue
+      }
       if (m.content.trim()) lines.push(`${label}: ${m.content}`)
       continue
     }

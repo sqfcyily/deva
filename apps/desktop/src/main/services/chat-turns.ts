@@ -71,6 +71,7 @@ import {
 } from './checkpoints'
 import {
   compactSession,
+  insertText,
   lapStartOf,
   lastTurnStart,
   modelMessages,
@@ -104,7 +105,7 @@ import {
   notifyTitle,
   notifyPending
 } from './chat-state'
-import { toDisplayMessages } from './chat-display'
+import { insertAttachmentChips, plainTaskText, toDisplayMessages } from './chat-display'
 import {
   systemPrompt,
   sealedSystemPrompt,
@@ -248,8 +249,8 @@ export function insertMessage(req: ChatInsertRequest, fromRemote = false, dispat
 }
 
 /**
- * 立即送达某会话待插入的消息：中断当前这一轮（同「立即插入」），收尾时把队里的消息作为下一轮立刻发出。
- * 没有待插入消息、对话不忙或当前轮不接受插入时返回 false。
+ * 立即送达某会话待插入的消息：中断当前步骤（模型请求 / 工具执行），但本轮不结束——runTurn 会把队里的消息
+ * 并入同一轮继续请求模型。没有待插入消息、对话不忙或当前轮不接受插入时返回 false。
  */
 export function interruptInserts(sessionId: string): boolean {
   const turnId = busySessions.get(sessionId)
@@ -274,6 +275,33 @@ export function takeInserts(sessionId: string): TakenInserts | null {
       .join('\n\n'),
     attachments: cleanInsertAttachments(queue.flatMap((e) => e.attachments))
   }
+}
+
+/**
+ * 把待插入消息并入当前回合的记录（立即插入打断当前步骤后、继续请求模型之前）：
+ * 作为一条单独的 user 消息追加（插入标记与随工具结果送达的同形），并通知渲染层画进当前助手气泡。
+ */
+async function deliverInsertsInTurn(
+  sessionId: string,
+  turnId: string,
+  history: Message[],
+  adapter: 'anthropic' | 'openai' | 'responses'
+): Promise<boolean> {
+  const taken = takeInserts(sessionId)
+  if (!taken) return false
+  const delivery = await buildInsertDelivery(taken, adapter)
+  const parts: ContentPart[] = [
+    ...delivery.parts,
+    { type: 'text', text: insertText(delivery.text, isEn()) }
+  ]
+  const attachments = insertAttachmentChips(parts, history.length)
+  history.push({ role: 'user', content: parts })
+  emit(turnId, sessionId, {
+    type: 'insert',
+    text: plainTaskText(delivery.text),
+    ...(attachments.length ? { attachments } : {})
+  })
+  return true
 }
 
 /**
@@ -390,7 +418,7 @@ export async function runTurn(
   const fromRemote = trigger === 'remote'
   // 调度器发起（定时任务）：无人值守，不能停下等用户——工具表、系统提示词、步数上限随之调整，其余与普通对话完全相同。
   const scheduled = trigger === 'schedule'
-  const controller = new AbortController()
+  let controller = new AbortController()
   const startedAt = Date.now()
   // 登记为忙之前只取收尾（catch / finally）也要用的几项，它们都不会抛错：ensureSession 读盘失败自行容错，
   // resolveModelRef 解析不了即回落。其余准备（角色、工具表、项目说明、压缩……）一律放在登记之后的 try 里——
@@ -686,7 +714,15 @@ export async function runTurn(
     session.promptShape = promptShape(system, tools)
 
     // 主轮 = depth 0：可问询（定时任务除外）、可派生子智能体、由本封装发终态 done（嵌套调用不发 done）。
-    const { stopReason, errorMessage, text } = await runAgentLoop({
+    // 立即插入：当前步骤被中断（stopReason=aborted 且原因是 interrupt）时不结束本轮——把待插入消息并入同一轮，
+    // 换一个新的取消控制器继续请求模型，界面与持久化都保持同一个助手气泡（插入节点在步骤里）。
+    let stopReason: StopReason = 'error'
+    let errorMessage: string | undefined
+    let text = ''
+    for (;;) {
+      activeTurns.set(turnId, controller)
+      ctx.signal = controller.signal
+      const result = await runAgentLoop({
       turnId,
       sessionId,
       history,
@@ -775,7 +811,21 @@ export async function runTurn(
         lastInput = 0
         turnStart = lastTurnStart(history) + 1
       })
-    })
+      })
+      stopReason = result.stopReason
+      errorMessage = result.errorMessage
+      text = result.text
+      if (stopReason === 'aborted' && abortCauses.get(turnId) === 'interrupt') {
+        if (await deliverInsertsInTurn(sessionId, turnId, history, turnModel.adapter)) {
+          abortCauses.delete(turnId)
+          controller = new AbortController()
+          saveProject(sessionId)
+          publishStepSaved(sessionId)
+          continue
+        }
+      }
+      break
+    }
     emit(turnId, sessionId, {
       type: 'done',
       stopReason,
