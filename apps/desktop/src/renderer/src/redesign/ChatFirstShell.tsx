@@ -113,6 +113,8 @@ export function ChatFirstShell(): React.JSX.Element {
   useEffect(() => onInsertsReturned(restoreToComposer), [onInsertsReturned])
 
   const [railTab, setRailTab] = useState<RailTab>('chats')
+  // 归档次数（右键归档 / 清空分隔线里归档都加一）：变化时在「新建对话」+ 右上角短暂亮归档角标。
+  const [archiveHint, setArchiveHint] = useState(0)
   // 图标栏「对话」按钮的红点：其他对话有新消息或待你处理时亮起（与头像红点同口径）。只认列表里看得到的对话：
   // 删除正在跑的对话时回合被中止，随后的 done 仍会给它记一条未读；已归档的不再提醒（含仍待确认的名片）。
   // 不过滤就成了点开找不到的红点。
@@ -534,6 +536,17 @@ export function ChatFirstShell(): React.JSX.Element {
       else toast.show({ variant: 'warning', message: t('chat.notice.clearedBusy') })
     })()
   }
+  // 归档清空前的记录：与右键归档同一套反馈——toast + 「新建对话」+ 右上角归档角标动效（提示去已归档对话里找回）。
+  const archiveCleared = (): void => {
+    void (async () => {
+      if (await archiveBeforeClear()) {
+        toast.show({ message: t('chat.notice.clearedArchiveDone') })
+        setArchiveHint((n) => n + 1)
+      } else {
+        toast.show({ variant: 'warning', message: t('chat.notice.clearedBusy') })
+      }
+    })()
+  }
   // 删除清空前的记录：不可恢复，先弹居中确认框；确认后走 store.deleteBeforeClear。
   const deleteCleared = (count: number): void => {
     void (async () => {
@@ -568,6 +581,7 @@ export function ChatFirstShell(): React.JSX.Element {
   const archiveThread = (id: string, title: string): void => {
     const wasCurrent = id === currentSessionId
     setArchived(id, true)
+    setArchiveHint((n) => n + 1)
     const name = clipName(title || t('chat.untitled'))
     toast.show({
       message: locale === 'en' ? `Archived “${name}”` : `已归档「${name}」`,
@@ -718,6 +732,7 @@ export function ChatFirstShell(): React.JSX.Element {
               onDeletePersona={deletePersona}
               onReorderPersonas={reorderPersonas}
               boundTasks={boundTasks}
+              archiveHint={archiveHint}
               collapsed={collapsed}
               peek={collapsed && peek}
               onHover={peekStay}
@@ -758,7 +773,7 @@ export function ChatFirstShell(): React.JSX.Element {
                 onOpenAutotask={openAutotask}
                 onUndoClear={() => runClearAction(undoClear, 'chat.notice.clearedUndoDone')}
                 onBranchFromClear={() => runClearAction(branchFromClear, 'chat.notice.clearedBranchDone')}
-                onArchiveClear={() => runClearAction(archiveBeforeClear, 'chat.notice.clearedArchiveDone')}
+                onArchiveClear={archiveCleared}
                 onDeleteClear={deleteCleared}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 onClearContext={clearCurrentContext}

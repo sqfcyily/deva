@@ -154,10 +154,10 @@ function branchTitle(title: string): string {
   return `${base} · 分支`.slice(0, TITLE_MAX)
 }
 
-/** 归档会话的标题：「原标题 · 清空前」，按 TITLE_MAX 截断。 */
+/** 归档会话的标题：「原标题 · 已归档」，按 TITLE_MAX 截断。 */
 function archivedTitle(title: string): string {
   const base = title.trim() || '未命名对话'
-  return `${base} · 清空前`.slice(0, TITLE_MAX)
+  return `${base} · 已归档`.slice(0, TITLE_MAX)
 }
 
 /** 消息里所有 tool_use 的 id（按 toolUseId 记录的边车只保留这些）。 */
