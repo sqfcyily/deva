@@ -44,9 +44,7 @@ One conversation, a whole AI team
       </a>
     </td>
     <td valign="middle">
-      <b>Tencent Cloud</b><br />
-      Cloud servers, cloud databases, COS, CDN, SMS and more on sale.
-      <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">Learn more</a>
+      <b>Tencent Cloud</b> — Tencent's cloud computing brand, offering cloud servers, cloud databases, object storage COS, CDN, SMS and more for application deployment, data storage, content delivery and messaging, for both individual developers and enterprises. Many cloud products are on sale now. <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">Learn more</a>
     </td>
   </tr>
 </table>

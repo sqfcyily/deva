@@ -36,9 +36,9 @@
       </a>
     </td>
     <td valign="middle">
-      <b>腾讯云</b><br />
-      云服务器、云数据库、COS、CDN、短信等云产品特惠热卖中。
-      <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">立即访问</a>
+      <b>腾讯云</b> —— 腾讯旗下的云计算服务品牌，提供云服务器、云数据库、对象存储 COS、CDN、短信等云产品，
+      覆盖应用部署、数据存储、内容分发与消息通知等场景，个人开发者与企业均可按需使用。
+      当前多款云产品特惠热卖中，<a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">立即访问</a>
     </td>
   </tr>
 </table>
