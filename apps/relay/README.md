@@ -14,6 +14,7 @@
 ```bash
 pnpm relay:login      # 首次：登录 Cloudflare（浏览器里确认终端显示的验证码）
 pnpm relay:deploy     # 构建手机网页、复制到中转的静态资源并部署
+pnpm sponsor:sync     # 同步 sponsor/ 下的赞助商配置与 Logo 并部署（与 relay:deploy 同一套流程）
 ```
 
 登录用的是设备码方式（`wrangler login --device`）：终端会显示一个网址和验证码，浏览器打开后核对验证码并授权即可，不依赖本机的 `localhost:8976` 回调（开着代理或 VPN 时那个回调常常连不上）。
