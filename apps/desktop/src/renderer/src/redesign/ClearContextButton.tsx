@@ -18,7 +18,7 @@ export function ClearContextButton(): React.JSX.Element {
   const { messages } = useChatStream()
   const busy = sessionStates[currentSessionId]?.streaming === true
   const canStart = canStartNewContext(messages)
-  const disabled = busy || !canStart
+  if (!canStart) return <></>
   const onClick = async (): Promise<void> => {
     const ok = await dialog.confirm({
       title: t('chat.panel.clearContext'),
@@ -33,8 +33,8 @@ export function ClearContextButton(): React.JSX.Element {
       <button
         className="cf-mp__clear-btn"
         type="button"
-        disabled={disabled}
-        title={busy ? t('chat.panel.clearBusy') : !canStart ? t('chat.panel.clearNoContent') : undefined}
+        disabled={busy}
+        title={busy ? t('chat.panel.clearBusy') : undefined}
         onClick={() => void onClick()}
       >
         {t('chat.panel.clearContext')}
