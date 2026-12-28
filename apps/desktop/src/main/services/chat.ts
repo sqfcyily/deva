@@ -29,7 +29,8 @@ import { forgetRead } from './read-sync'
 import { statSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import {
-  isEffortLevel
+  isEffortLevel,
+  type Message
 } from '../providers/types'
 import {
   pruneSubagents,
@@ -153,6 +154,110 @@ function branchTitle(title: string): string {
   return `${base} · 分支`.slice(0, TITLE_MAX)
 }
 
+/** 归档会话的标题：「原标题 · 清空前」，按 TITLE_MAX 截断。 */
+function archivedTitle(title: string): string {
+  const base = title.trim() || '未命名对话'
+  return `${base} · 清空前`.slice(0, TITLE_MAX)
+}
+
+/** 消息里所有 tool_use 的 id（按 toolUseId 记录的边车只保留这些）。 */
+function toolUseIdsOf(messages: Message[]): Set<string> {
+  const ids = new Set<string>()
+  for (const m of messages) {
+    if (typeof m.content === 'string') continue
+    for (const p of m.content) if (p.type === 'tool_use') ids.add(p.id)
+  }
+  return ids
+}
+
+/**
+ * 按存活 tool_use 修剪按 toolUseId 记录的边车，并中止 / 清理被删记录里派出的子智能体。
+ * 按轮删除、归档 / 删除清空前的记录共用。
+ */
+function pruneToolUseSidecars(s: StoredSession, liveUseIds: Set<string>): void {
+  const prune = <T>(rec?: Record<string, T>): Record<string, T> | undefined => {
+    if (!rec) return rec
+    const out: Record<string, T> = {}
+    for (const [k, v] of Object.entries(rec)) if (liveUseIds.has(k)) out[k] = v
+    return out
+  }
+  s.proposals = prune(s.proposals)
+  s.asks = prune(s.asks)
+  s.summaries = prune(s.summaries)
+  s.delivered = prune(s.delivered)
+  s.plans = prune(s.plans)
+  // autotasks 边车随名片 tool_use 存活；删除对话轮不删已创建的定时任务本体（任务独立生命周期，经「定时任务」页管理）。
+  s.autotasks = prune(s.autotasks)
+  // 被删轮的检查点记录随之丢弃：它们的文件改动留在磁盘上，此后不再能经回滚撤回。
+  s.checkpoints = prune(s.checkpoints)
+  s.background = prune(s.background)
+  s.durations = prune(s.durations)
+  // 派发在被删轮次里、仍在后台跑的子智能体就地中止（不再通知）；创建或续聊发生在被删轮次的子智能体整条删除：
+  // 删掉的内容模型不再看到，子智能体的上下文里也不该留着。
+  cancelBackground(s.id, liveUseIds)
+  pruneSubagents(s.id, liveUseIds)
+}
+
+/**
+ * 用某条清空标记之前的历史（slice(0, idx)）建一条新会话：继承角色 / 工作区 / 模型 / 思考等级与边车。
+ * branch-from-clear 与 archive-before-clear 共用；标题、是否归档、是否切换由调用方决定。
+ */
+function createSessionFromClearPrefix(s: StoredSession, idx: number, title: string): StoredSession {
+  const id = genId('sess')
+  // ⚠ 必须判空：边车字段大多是「有才写」的可选字段，`JSON.parse(JSON.stringify(undefined))` 会抛
+  //   「"undefined" is not valid JSON」→ 按钮对没有该边车的会话会直接报错。
+  const clone = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T))
+  const ns = ensureSession(id, {
+    ...(s.personaId ? { personaId: s.personaId } : {}),
+    ...(s.focusRoot ? { focusRoot: s.focusRoot } : {}),
+    ...(s.model ? { model: s.model } : {}),
+    ...(s.effort ? { effort: s.effort } : {})
+  })
+  ns.title = title
+  ns.messages = clone(s.messages.slice(0, idx))
+  ns.asks = clone(s.asks)
+  ns.plans = clone(s.plans)
+  ns.proposals = clone(s.proposals)
+  ns.summaries = clone(s.summaries)
+  ns.durations = clone(s.durations)
+  ns.autotasks = clone(s.autotasks)
+  ns.notices = clone(s.notices?.filter((nt) => nt.after <= idx))
+  ns.todos = clone(s.todos)
+  return ns
+}
+
+/**
+ * 移除某条清空标记及其之前的全部记录（归档 / 删除清空前的记录后，当前对话只保留清空之后的内容）。
+ * messages 删掉 0..idx（含标记）；边车随删：todos 去掉被删消息里的写入、notices 丢弃锚在已删段的并前移、
+ * 按 toolUseId 的记录只留存活 tool_use（同 deleteTurns）。
+ */
+function dropHistoryThroughClear(s: StoredSession, idx: number): void {
+  const old = s.messages
+  const cut = idx + 1
+  const removed = old.slice(0, cut)
+  s.messages = old.slice(cut)
+  // 上一轮的真实输入量描述的是旧历史；清掉即回落字符估算。
+  s.lastInputTokens = undefined
+  // 待办清单：删掉被删消息里那几次写入的快照，折叠结果即回到删除前（同 deleteTurns）。
+  if (s.todos?.length) {
+    const gone = new Set<string>()
+    for (const m of removed) {
+      if (typeof m.content !== 'string') for (const p of m.content) if (p.type === 'tool_use') gone.add(p.id)
+    }
+    s.todos = s.todos.filter((e) => !gone.has(e.id))
+    if (s.todoCancelled?.length) {
+      const live = new Set(s.todos.map((e) => e.listId))
+      s.todoCancelled = s.todoCancelled.filter((x) => live.has(x))
+    }
+  }
+  // 重锚 notices：after 语义 = 提示前方的消息条数。锚点落在被删段（after <= cut）的丢弃，其余整体前移 cut。
+  if (s.notices?.length) {
+    s.notices = s.notices.filter((nt) => nt.after > cut).map((nt) => ({ ...nt, after: nt.after - cut }))
+  }
+  pruneToolUseSidecars(s, toolUseIdsOf(s.messages))
+  s.updatedAt = Date.now()
+}
+
 /**
  * 清空一段对话的全部轮次：messages 与所有按轮 / 按 toolUseId 记的边车一并清空，回到刚建档的空对话。
  * 按轮删除删到一轮不剩时走这里，「全部清除」也走这里（见 chat:clear-context）——两者清的就是同一批东西。
@@ -242,32 +347,7 @@ function deleteTurns(s: StoredSession, turnIndices: number[]): void {
   }
 
   // 清理按 toolUseId 的边车：只保留仍存活消息里出现的 tool_use id。
-  const liveUseIds = new Set<string>()
-  for (const m of s.messages) {
-    if (typeof m.content === 'string') continue
-    for (const p of m.content) if (p.type === 'tool_use') liveUseIds.add(p.id)
-  }
-  const prune = <T>(rec?: Record<string, T>): Record<string, T> | undefined => {
-    if (!rec) return rec
-    const out: Record<string, T> = {}
-    for (const [k, v] of Object.entries(rec)) if (liveUseIds.has(k)) out[k] = v
-    return out
-  }
-  s.proposals = prune(s.proposals)
-  s.asks = prune(s.asks)
-  s.summaries = prune(s.summaries)
-  s.delivered = prune(s.delivered)
-  s.plans = prune(s.plans)
-  // autotasks 边车随名片 tool_use 存活；删除对话轮不删已创建的定时任务本体（任务独立生命周期，经「定时任务」页管理）。
-  s.autotasks = prune(s.autotasks)
-  // 被删轮的检查点记录随之丢弃：它们的文件改动留在磁盘上，此后不再能经回滚撤回。
-  s.checkpoints = prune(s.checkpoints)
-  s.background = prune(s.background)
-  s.durations = prune(s.durations)
-  // 派发在被删轮次里、仍在后台跑的子智能体就地中止（不再通知）；创建或续聊发生在被删轮次的子智能体整条删除：
-  // 删掉的内容模型不再看到，子智能体的上下文里也不该留着。
-  cancelBackground(s.id, liveUseIds)
-  pruneSubagents(s.id, liveUseIds)
+  pruneToolUseSidecars(s, toolUseIdsOf(s.messages))
   s.updatedAt = Date.now()
 }
 
@@ -871,28 +951,54 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
     if (!s) return null
     const idx = clearMarkerIndexAt(s.messages, at)
     if (idx < 0) return null
-    const id = genId('sess')
-    // ⚠ 必须判空：边车字段大多是「有才写」的可选字段，`JSON.parse(JSON.stringify(undefined))` 会抛
-    //   「"undefined" is not valid JSON」→ 分支按钮对没有该边车的会话会直接报错。
-    const clone = <T,>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T))
-    const ns = ensureSession(id, {
-      ...(s.personaId ? { personaId: s.personaId } : {}),
-      ...(s.focusRoot ? { focusRoot: s.focusRoot } : {}),
-      ...(s.model ? { model: s.model } : {}),
-      ...(s.effort ? { effort: s.effort } : {})
-    })
-    ns.title = branchTitle(s.title)
-    ns.messages = clone(s.messages.slice(0, idx))
-    ns.asks = clone(s.asks)
-    ns.plans = clone(s.plans)
-    ns.proposals = clone(s.proposals)
-    ns.summaries = clone(s.summaries)
-    ns.durations = clone(s.durations)
-    ns.autotasks = clone(s.autotasks)
-    ns.notices = clone(s.notices?.filter((nt) => nt.after <= idx))
-    ns.todos = clone(s.todos)
-    saveProject(id)
-    return { id }
+    const ns = createSessionFromClearPrefix(s, idx, branchTitle(s.title))
+    saveProject(ns.id)
+    return { id: ns.id }
+  })
+
+  /**
+   * 归档清空前的记录：把最后一次清空之前的全部历史另存为一条「已归档」的新对话，
+   * 同时把这段历史从当前对话移除（当前对话只保留清空之后的内容）。
+   * 不切换当前对话；新对话出现在「已归档对话」里。返回新对话 id 与当前会话重建后的展示气泡。
+   */
+  ipcMain.handle(
+    'chat:archive-before-clear',
+    (_e, sessionId: string): { id: string; messages: DisplayMessage[] } | null => {
+      const s = getSession(sessionId)
+      if (!s) return null
+      if (historyLocked(sessionId)) return null
+      const idx = lastClearedIndex(s.messages)
+      if (idx < 0) return null
+      const ns = createSessionFromClearPrefix(s, idx, archivedTitle(s.title))
+      ns.archived = true
+      saveProject(ns.id)
+      dropHistoryThroughClear(s, idx)
+      pendingUndo.delete(sessionId)
+      saveProject(sessionId)
+      collectBlobs(s)
+      emitTodos(s)
+      publishSessionsChanged()
+      return { id: ns.id, messages: displayOf(s) }
+    }
+  )
+
+  /**
+   * 删除清空前的记录：永久移除最后一次清空之前的全部消息与该清空标记，当前对话只保留清空之后的内容。
+   * 这是破坏性操作（渲染层另有二次确认）；返回重建后的展示气泡；历史正被改写时不删，回 null。
+   */
+  ipcMain.handle('chat:delete-before-clear', (_e, sessionId: string): DisplayMessage[] | null => {
+    const s = getSession(sessionId)
+    if (!s) return null
+    if (historyLocked(sessionId)) return null
+    const idx = lastClearedIndex(s.messages)
+    if (idx < 0) return null
+    dropHistoryThroughClear(s, idx)
+    pendingUndo.delete(sessionId)
+    saveProject(sessionId)
+    collectBlobs(s)
+    emitTodos(s)
+    publishSessionsChanged()
+    return displayOf(s)
   })
 
   // 用户在面板里手动取消当前清单（不再进行）：胶囊收起，并在下一条消息里告知模型（todoCancelNote）。

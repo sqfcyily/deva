@@ -879,6 +879,18 @@ const api = {
     branchFromClear: (sessionId: string, at?: number): Promise<{ id: string } | null> =>
       ipcRenderer.invoke('chat:branch-from-clear', sessionId, at),
     /**
+     * 归档清空前的记录：另存为一条已归档的新对话，并从当前对话移除清空前的全部消息（含清空标记）。
+     * 不切换当前对话。返回新对话 id 与当前对话重建后的展示气泡；无法操作（无清空 / 历史正被改写）回 null。
+     */
+    archiveBeforeClear: (sessionId: string): Promise<{ id: string; messages: DisplayMessage[] } | null> =>
+      ipcRenderer.invoke('chat:archive-before-clear', sessionId),
+    /**
+     * 删除清空前的记录：永久移除最后一次清空之前的全部消息与该清空标记。返回重建后的展示气泡；
+     * 无法操作（无清空 / 历史正被改写）回 null。
+     */
+    deleteBeforeClear: (sessionId: string): Promise<DisplayMessage[] | null> =>
+      ipcRenderer.invoke('chat:delete-before-clear', sessionId),
+    /**
      * 全部清除：清空这段对话的全部上下文（消息、待办、边车、检查点），对话本身保留、标题回到自动标题。
      * 返回清空后重建的展示气泡（此时为空数组）；对话正忙（进行中 / 压缩 / 回滚）时不执行，回 null。
      */

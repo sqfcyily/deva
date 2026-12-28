@@ -405,6 +405,17 @@ interface ChatContextValue {
    */
   branchFromClear: (at?: number) => Promise<boolean>
   /**
+   * 归档清空前的记录：把最后一次清空之前的全部历史另存为一条已归档的新对话，
+   * 并把这段历史从当前对话移除（当前对话只保留清空之后的内容）；不切换当前对话。
+   * 返回是否已归档；会话正流式时不操作（主进程另有同样的检查）。
+   */
+  archiveBeforeClear: () => Promise<boolean>
+  /**
+   * 删除清空前的记录：永久移除最后一次清空之前的全部消息与该清空标记，当前对话只保留清空之后的内容。
+   * 返回是否已删除；会话正流式时不操作（主进程另有同样的检查）。
+   */
+  deleteBeforeClear: () => Promise<boolean>
+  /**
    * 全部清除某会话的上下文（消息、待办、边车、检查点），对话本身保留、标题回到自动标题——
    * 相当于把这段对话倒空继续用。成功后以主进程重建的历史（空）就地替换消息。
    * 该会话正在进行 / 压缩 / 回滚时不执行，返回 false（避免改写正被 Agent 循环原地改写的 messages）。
@@ -539,6 +550,8 @@ const ACTION_KEYS: Record<ChatActionKey, true> = {
   clearContext: true,
   undoClear: true,
   branchFromClear: true,
+  archiveBeforeClear: true,
+  deleteBeforeClear: true,
   clearAllContext: true,
   rewindApply: true,
   rewindUndo: true,
@@ -2306,6 +2319,31 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       return true
     }
 
+    // 归档清空前的记录：主进程另存一条已归档的新对话，并把清空前的历史从当前对话移除；
+    // 当前对话只保留清空后的内容。不切换当前对话，刷新列表让新归档对话出现。
+    const archiveBeforeClear = async (): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const r = await window.deva.chat.archiveBeforeClear(id)
+      if (!r) return false
+      if (sessionIdRef.current === id || runtimesRef.current.has(id))
+        patchRuntime(id, (rt) => ({ ...rt, messages: displayToMessages(r.messages) }))
+      await refreshSessions()
+      return true
+    }
+
+    // 删除清空前的记录：主进程移除清空前的全部消息与清空标记，当前对话只保留清空后的内容。
+    const deleteBeforeClear = async (): Promise<boolean> => {
+      const id = sessionIdRef.current
+      if (runtimesRef.current.get(id)?.streaming) return false
+      const dms = await window.deva.chat.deleteBeforeClear(id)
+      if (!dms) return false
+      if (sessionIdRef.current === id || runtimesRef.current.has(id))
+        patchRuntime(id, (rt) => ({ ...rt, messages: displayToMessages(dms) }))
+      await refreshSessions()
+      return true
+    }
+
     // 全部清除：把某会话倒空（消息 + 上下文边车），对话本身留着。主进程重建的（空）历史就地替换。
     // 流式中不清（该会话正被 Agent 循环原地改写 messages）；主进程另有同样的检查，被拒时回 null。
     const clearAllContext = async (sessionId?: string): Promise<boolean> => {
@@ -2494,6 +2532,8 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       clearContext,
       undoClear,
       branchFromClear,
+      archiveBeforeClear,
+      deleteBeforeClear,
       clearAllContext,
       rewindApply,
       rewindUndo,

@@ -90,6 +90,8 @@ export function ChatFirstShell(): React.JSX.Element {
     clearContext,
     undoClear,
     branchFromClear,
+    archiveBeforeClear,
+    deleteBeforeClear,
     mountFocus,
     respondAsk,
     respondPlan,
@@ -525,6 +527,29 @@ export function ChatFirstShell(): React.JSX.Element {
       if (!done) toast.show({ variant: 'warning', message: t('chat.panel.clearBusy') })
     })()
   }
+  // 清空分隔线上的操作（撤销 / 分支对话 / 归档）：成功 toast 一条，失败（会话正忙 / 历史被改写）统一提示先停止本轮。
+  const runClearAction = (fn: () => Promise<boolean>, doneKey: string): void => {
+    void (async () => {
+      if (await fn()) toast.show({ message: t(doneKey) })
+      else toast.show({ variant: 'warning', message: t('chat.notice.clearedBusy') })
+    })()
+  }
+  // 删除清空前的记录：不可恢复，先弹居中确认框；确认后走 store.deleteBeforeClear。
+  const deleteCleared = (count: number): void => {
+    void (async () => {
+      const n = String(count)
+      const ok = await dialog.confirm({
+        title: fill(t('chat.notice.clearedDeleteConfirmTitle'), { n }),
+        message: fill(t('chat.notice.clearedDeleteConfirmMsg'), { n }),
+        variant: 'danger',
+        confirmText: t('chat.notice.clearedDeleteConfirmOk')
+      })
+      if (!ok) return
+      const done = await deleteBeforeClear()
+      if (done) toast.show({ message: fill(t('chat.notice.clearedDeleteDone'), { n }) })
+      else toast.show({ variant: 'warning', message: t('chat.notice.clearedBusy') })
+    })()
+  }
   // 重命名对话：居中输入框，预填当前标题并全选。没改不让提交；清空也可提交（= 恢复自动标题）。
   const renameThread = (id: string, title: string): void => {
     void (async () => {
@@ -731,8 +756,10 @@ export function ChatFirstShell(): React.JSX.Element {
                 onMountReq={respondMount}
                 onOpenProposal={openProposal}
                 onOpenAutotask={openAutotask}
-                onUndoClear={() => void undoClear()}
-                onBranchFromClear={() => void branchFromClear()}
+                onUndoClear={() => runClearAction(undoClear, 'chat.notice.clearedUndoDone')}
+                onBranchFromClear={() => runClearAction(branchFromClear, 'chat.notice.clearedBranchDone')}
+                onArchiveClear={() => runClearAction(archiveBeforeClear, 'chat.notice.clearedArchiveDone')}
+                onDeleteClear={deleteCleared}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 onClearContext={clearCurrentContext}
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}

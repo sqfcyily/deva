@@ -3116,8 +3116,10 @@ button.tl__line:hover {
 .tl__compaction-toggle {
   color: var(--accent);
 }
-/* 清空上下文分隔线：与压缩提示同构（线 + 中间一行文字），但文案是「不再发给模型」，
- * 故用主题色描边强调这是当前上下文真正的起点；右侧带「撤销清空 / 从此处分支」两个按钮。 */
+/* 清空上下文分隔线：与压缩摘要提示（.msg__compaction-head）同源——灰底实心胶囊 + 主题色图标，
+ * 同一组尺寸（内边距 3px 10px 3px 12px / 字号 12px / 行高 18px / 总高 24px）。
+ * 「撤销」直出为胶囊内的主题色文字按钮（同「查看摘要」），分支对话 / 归档 / 删除收进「⋯」浮层菜单；
+ * 只有最后一条清空标记显示操作，历史清空弱化为 --fg-subtle。 */
 .msg__cleared {
   display: flex;
   flex-direction: column;
@@ -3137,38 +3139,183 @@ button.tl__line:hover {
   height: 1px;
   background: var(--border);
 }
-.msg__cleared-text {
-  flex: none;
+.msg__cleared-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% - 24px);
   display: inline-flex;
   align-items: center;
-  padding: 3px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  gap: 6px;
+  padding: 3px 4px 3px 12px;
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-inset));
-  font-size: 12px;
-  color: var(--fg-muted);
-}
-/* 没有按钮时（非最后一条清空标记）删掉右半段线，文字靠中——否则右侧那条线毫无意义。 */
-.msg__cleared-line:has(> .msg__cleared-text:only-child)::after {
-  display: none;
-}
-.msg__cleared-acts {
-  flex: none;
-  display: inline-flex;
-  gap: var(--space-2);
-}
-.msg__cleared-btn {
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
   background: var(--bg-inset);
   font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.msg__cleared-pill.is-static {
+  padding-right: 12px;
+}
+.msg__cleared-pill.is-old {
+  color: var(--fg-subtle);
+}
+.msg__cleared-pill.is-disabled .msg__cleared-label,
+.msg__cleared-pill.is-disabled .msg__cleared-icon {
+  opacity: 0.55;
+}
+.msg__cleared-icon {
+  flex: none;
+  color: var(--accent);
+}
+.msg__cleared-pill.is-old .msg__cleared-icon,
+.msg__cleared-pill.is-disabled .msg__cleared-icon {
+  color: var(--fg-subtle);
+}
+.msg__cleared-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.msg__cleared-sep {
+  flex: none;
+  width: 1px;
+  height: 12px;
+  margin: 0 1px;
+  background: var(--border-strong);
+}
+.msg__cleared-act {
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.msg__cleared-act:hover {
+  background: var(--accent-tint);
+}
+.msg__cleared-act:disabled {
+  color: var(--fg-subtle);
+  opacity: 0.6;
+  cursor: default;
+}
+.msg__cleared-act:disabled:hover {
+  background: transparent;
+}
+.msg__cleared-more {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  display: inline-grid;
+  place-items: center;
+  background: transparent;
   color: var(--fg-muted);
   cursor: pointer;
 }
-.msg__cleared-btn:hover {
+.msg__cleared-more:hover {
+  background: var(--bg-hover);
   color: var(--fg);
-  border-color: var(--border-strong);
+}
+.msg__cleared-more:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.msg__cleared-more:disabled:hover {
+  background: transparent;
+  color: var(--fg-muted);
+}
+.msg__cleared-act:focus-visible,
+.msg__cleared-more:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 1px;
+}
+/* 「⋯」更多操作浮层菜单（对齐 .cf-ctx 的视觉语言） */
+.msg__cleared-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+.msg__cleared-menu {
+  position: fixed;
+  z-index: 71;
+  width: 292px;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+  animation: cf-addmenu-pop 0.14s ease;
+  text-align: left;
+}
+.msg__cleared-menu-head {
+  padding: 6px 9px 3px;
+  font-size: 11px;
+  color: var(--fg-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msg__cleared-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.msg__cleared-menu-item:hover {
+  background: var(--bg-hover);
+}
+.msg__cleared-menu-item > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--fg-muted);
+}
+.msg__cleared-menu-t {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.4;
+}
+.msg__cleared-menu-d {
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+}
+.msg__cleared-menu-item.is-danger {
+  color: var(--danger);
+}
+.msg__cleared-menu-item.is-danger > svg {
+  color: var(--danger);
+}
+.msg__cleared-menu-item.is-danger:hover {
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.msg__cleared-menu-item.is-danger .msg__cleared-menu-d {
+  color: color-mix(in srgb, var(--danger) 70%, var(--fg-muted));
+}
+.msg__cleared-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
 }
 /* 待批准计划卡（exit_plan）：以 accent 观感呼应问答卡（.ask），区别于 warning 权限卡。
  * 已决态（is-decided）淡化边框与底色、隐藏操作按钮，仅留计划正文与状态徽标。 */
