@@ -26,11 +26,11 @@ try {
 }
 
 // 校验配置里引用的 Logo 文件确实存在，避免部署后线上缺图。
-for (const sp of Array.isArray(config.sponsors) ? config.sponsors : []) {
-  if (typeof sp.logo !== 'string' || !sp.logo.trim()) continue
-  const logoPath = resolve(src, sp.logo)
+const provider = config.provider && typeof config.provider === 'object' ? config.provider : null
+if (provider && typeof provider.logo === 'string' && provider.logo.trim()) {
+  const logoPath = resolve(src, provider.logo)
   if (!logoPath.startsWith(src) || !existsSync(logoPath)) {
-    fail(`赞助商「${sp.name ?? sp.id ?? '?'}」的 Logo 不存在：sponsor/${sp.logo}`)
+    fail(`赞助商内置中转站的 Logo 不存在：sponsor/${provider.logo}`)
   }
 }
 

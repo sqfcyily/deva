@@ -1,11 +1,11 @@
 # 赞助商配置
 
 这里放赞助商相关的公开数据，由 `pnpm sponsor:sync` 同步到 Cloudflare 手机中转的静态资源里，
-供 README、客户端后续读取。
+供客户端读取。
 
 ## 目录
 
-- `config.json`：赞助商列表与展示信息
+- `config.json`：赞助商内置中转站配置
 - `logos/`：赞助商 Logo（`config.json` 里的 `logo` 使用相对此目录的路径，如 `logos/tencent-cloud.svg`）
 
 ## 字段
@@ -14,16 +14,7 @@
 | --- | --- |
 | `version` | 配置结构版本 |
 | `updatedAt` | 最后更新时间（YYYY-MM-DD） |
-| `sponsors` | 赞助商数组，按展示顺序排列 |
-| `sponsors[].id` | 稳定标识 |
-| `sponsors[].name` | 展示名称 |
-| `sponsors[].badge` | 徽标文案（如「赞助商」） |
-| `sponsors[].logo` | Logo 相对路径，对应本目录下的文件 |
-| `sponsors[].url` | 跳转链接（注册 / 活动 / 官网） |
-| `sponsors[].description` | 简介文案 |
-| `sponsors[].active` | 是否展示 |
-| `sponsors[].pinned` | 是否置顶 |
-| `provider` | 可选：赞助商内置中转站配置，客户端首次引导与「设置 › 模型」会将其置顶；`null` 时不显示 |
+| `provider` | 可选：赞助商内置中转站配置，客户端首次引导与「设置 › 模型」的添加下拉里提供；`null` 时不显示 |
 | `provider.id` | 稳定标识（字母数字、`-`、`_`） |
 | `provider.name` | 服务商名称 |
 | `provider.badge` | 徽标文案（默认「赞助商」） |
