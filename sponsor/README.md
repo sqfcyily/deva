@@ -23,6 +23,34 @@
 | `sponsors[].description` | 简介文案 |
 | `sponsors[].active` | 是否展示 |
 | `sponsors[].pinned` | 是否置顶 |
+| `provider` | 可选：赞助商内置中转站配置，客户端首次引导与「设置 › 模型」会将其置顶；`null` 时不显示 |
+| `provider.id` | 稳定标识（字母数字、`-`、`_`） |
+| `provider.name` | 服务商名称 |
+| `provider.badge` | 徽标文案（默认「赞助商」） |
+| `provider.description` | 引导卡简介 |
+| `provider.logo` | Logo 路径（相对本目录，如 `logos/xxx.svg`） |
+| `provider.accent` | 品牌色（如 `#006eff`） |
+| `provider.adapter` | 接口协议：`openai` / `anthropic` / `responses` |
+| `provider.apiHost` | 接口地址（必须 `https://`） |
+| `provider.docUrl` | 注册 / 获取密钥链接（也兼容 `url`） |
+| `provider.active` | 是否启用；`false` 时客户端不显示 |
+
+示例：
+
+```json
+"provider": {
+  "id": "sponsor-relay",
+  "active": true,
+  "name": "赞助商中转站",
+  "badge": "赞助商",
+  "description": "内置中转站 · 一键接入主流模型",
+  "logo": "logos/example.svg",
+  "accent": "#006eff",
+  "adapter": "openai",
+  "apiHost": "https://relay.example.com/v1",
+  "docUrl": "https://relay.example.com/register?aff=deva"
+}
+```
 
 ## 同步
 

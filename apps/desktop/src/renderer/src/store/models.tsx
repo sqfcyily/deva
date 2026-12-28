@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { seedProviders, type Provider, type ModelDef, type ProviderPurpose } from '../mock/models'
 import type { EffortLevel } from '../../../preload'
+import type { SponsorRelayConfig } from '../../../shared/sponsor'
 
 /**
  * 模型配置（全局，与项目无关）。
@@ -116,9 +117,32 @@ function freshSeed(p: Provider): Provider {
   return { ...p, purpose: p.purpose ?? 'llm', models: p.models.map((mm) => ({ ...mm })) }
 }
 
+/** 远程赞助商中转站配置 → 应用内服务商（官方预置，置顶展示）。 */
+function sponsorToProvider(cfg: SponsorRelayConfig): Provider {
+  return {
+    id: cfg.id,
+    name: cfg.name,
+    kind: 'official',
+    purpose: 'llm',
+    accent: cfg.accent,
+    adapter: cfg.adapter,
+    apiHost: cfg.apiHost,
+    ...(cfg.docUrl ? { docUrl: cfg.docUrl } : {}),
+    enabled: false,
+    models: [],
+    sponsor: {
+      badge: cfg.badge,
+      ...(cfg.logo ? { logo: cfg.logo } : {}),
+      ...(cfg.description ? { description: cfg.description } : {})
+    }
+  }
+}
+
 export function ModelsProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [providers, setProviders] = useState<Provider[]>(() => seedProviders.map(freshSeed))
   const [selectedProviderId, setSelectedProviderId] = useState<string>(seedProviders[0].id)
+  // 远程拉取到的赞助商内置中转站（没有配置 / 未启用时为 null）
+  const [sponsorProvider, setSponsorProvider] = useState<Provider | null>(null)
   // 不内置默认模型，也不设显式「默认」入口：新用户首次在对话输入框选择模型后即记为「最近使用」，
   // 之后新对话默认沿用它（在此之前对话顶部显示「选择模型」）。
   const [activeModelId, setActiveModelId] = useState<string | null>(null)
@@ -191,6 +215,48 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
       alive = false
     }
   }, [])
+
+  // 载入赞助商内置中转站配置：首次取当前值 + 订阅主进程后台刷新结果。
+  useEffect(() => {
+    let alive = true
+    const apply = (cfg: SponsorRelayConfig | null): void => {
+      if (!alive) return
+      setSponsorProvider(cfg ? sponsorToProvider(cfg) : null)
+    }
+    void window.deva.sponsor
+      .getConfig()
+      .then(apply)
+      .catch(() => {
+        /* 主进程不可用 / 读取失败：不显示赞助商项 */
+      })
+    const off = window.deva.sponsor.onChanged(apply)
+    return () => {
+      alive = false
+      off()
+    }
+  }, [])
+
+  // 把赞助商中转站并入服务商清单：已有则只更新远程元数据（保留用户已配的启用态 / 模型），
+  // 没有则插到最前面（输入框模型选择器等处自然置顶）。
+  useEffect(() => {
+    if (!hydrated || !sponsorProvider) return
+    setProviders((list) => {
+      const idx = list.findIndex((p) => p.id === sponsorProvider.id)
+      if (idx < 0) return [sponsorProvider, ...list]
+      const cur = list[idx]
+      const next: Provider = {
+        ...cur,
+        name: sponsorProvider.name,
+        accent: sponsorProvider.accent,
+        adapter: sponsorProvider.adapter,
+        apiHost: sponsorProvider.apiHost,
+        sponsor: sponsorProvider.sponsor,
+        ...(sponsorProvider.docUrl ? { docUrl: sponsorProvider.docUrl } : {})
+      }
+      if (!sponsorProvider.docUrl) delete next.docUrl
+      return [...list.slice(0, idx), next, ...list.slice(idx + 1)]
+    })
+  }, [hydrated, sponsorProvider])
 
   // 变更后回写（仅在 hydrate 之后）。密钥不在此列——始终只在主进程加密存储。
   useEffect(() => {
@@ -272,7 +338,7 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
         void window.deva.secrets.delete(id)
         // 官方预置不移出清单，而是恢复为初始状态（未启用、预置模型）：没了密钥又未启用，设置页列表即不再显示，
         // 对话区的接入引导仍能再选它。移出清单的话，引导卡里要到重启、载入时从种子补回才有它。
-        const seed = seedProviders.find((p) => p.id === id)
+        const seed = seedProviders.find((p) => p.id === id) ?? (sponsorProvider?.id === id ? sponsorProvider : undefined)
         if (seed) {
           setProviders((list) => list.map((p) => (p.id === id ? freshSeed(seed) : p)))
         } else {
@@ -298,6 +364,7 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
           adapter: preset.adapter,
           accent: preset.accent,
           docUrl: preset.docUrl,
+          ...(preset.sponsor ? { sponsor: preset.sponsor } : {}),
           // 深拷贝预置模型，避免与预置目录共享引用
           models: preset.models.map((mm) => ({ ...mm }))
         })),
@@ -336,7 +403,7 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
       secretsAvailable,
       ready: hydrated
     }),
-    [providers, selectedProviderId, activeModelId, activeEffort, keyStatus, secretsAvailable, hydrated]
+    [providers, selectedProviderId, activeModelId, activeEffort, keyStatus, secretsAvailable, hydrated, sponsorProvider]
   )
 
   return <ModelsContext.Provider value={value}>{children}</ModelsContext.Provider>

@@ -1,6 +1,7 @@
 {
   "version": 1,
   "updatedAt": "2026-12-28",
+  "provider": null,
   "sponsors": [
     {
       "id": "tencent-cloud",

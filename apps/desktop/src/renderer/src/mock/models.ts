@@ -32,6 +32,15 @@ export type ProviderAdapter = 'anthropic' | 'openai' | 'responses' | 'jev'
 // 缺省视为 'llm'（向后兼容既有 config.json 中未带该字段的服务商）。
 export type ProviderPurpose = 'llm' | 'decision'
 
+export interface SponsorMeta {
+  /** 徽标文案（如「赞助商」） */
+  badge: string
+  /** Logo（data URI，由主进程从远程配置拉取并转码） */
+  logo?: string
+  /** 引导卡 / 列表简介 */
+  description?: string
+}
+
 export interface Provider {
   id: string
   name: string
@@ -40,6 +49,8 @@ export interface Provider {
   purpose?: ProviderPurpose
   /** 品牌色圆点 */
   accent: string
+  /** 赞助商内置中转站：存在时在引导与设置的服务商列表置顶，并展示赞助商徽标与 Logo */
+  sponsor?: SponsorMeta
   /** 归一化协议适配器 */
   adapter: ProviderAdapter
   /** API 基础地址（Base URL） */
