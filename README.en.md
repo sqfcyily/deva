@@ -40,7 +40,7 @@ One conversation, a whole AI team
   <tr>
     <td width="180" align="center" valign="middle">
       <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">
-        <img src="docs/sponsors/tencent-cloud.svg" width="150" alt="Tencent Cloud" />
+        <img src="sponsor/logos/tencent-cloud.svg" width="150" alt="Tencent Cloud" />
       </a>
     </td>
     <td valign="middle">

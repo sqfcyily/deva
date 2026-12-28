@@ -13,8 +13,10 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Pencil,
-  Wrench
+  Wrench,
+  Star
 } from 'lucide-react'
 import { useI18n } from '../../i18n/i18n'
 import { useModels } from '../../store/models'
@@ -129,31 +131,71 @@ export function ModelSettings(): React.JSX.Element {
   //（view 每次挂载都从 'list' 起，不存在被持久化的选中项直接落进决策详情的情况）。
   // 主进程运行时（services/decision.ts）与本文件的决策分支一并保留，
   // 恢复时改回此处过滤 + 右上角「新增」按钮即可。
-  const visibleProviders = providers.filter(
-    (p) => (p.purpose ?? 'llm') === 'llm' && (p.enabled || hasKey(p.id) || p.kind === 'custom')
+  // 赞助商内置中转站不在列表里预先展示，仅在添加服务商时的「供应商」下拉里提供；
+  // 套用后成为普通自定义服务商并置顶，可像其他服务商一样删除。
+  const visibleProviders = providers
+    .filter((p) => (p.purpose ?? 'llm') === 'llm' && (p.enabled || hasKey(p.id) || p.kind === 'custom'))
+    .sort((a, b) => Number(!!b.sponsor) - Number(!!a.sponsor))
+  // 自定义服务商的「供应商」预设下拉：赞助商内置中转站同样排第一。
+  const sponsorPreset = providers.find((p) => p.sponsor)
+  const presetChoices = useMemo(
+    () => (sponsorPreset ? [sponsorPreset, ...providerPresets] : providerPresets),
+    [sponsorPreset]
   )
 
   const renderProviderRow = (p: (typeof providers)[number]): React.JSX.Element => {
     const isDecision = p.purpose === 'decision'
     return (
-      <button key={p.id} className="provider-row" onClick={() => openProvider(p.id)}>
-        <span
-          className={`provider-row__dot${p.enabled ? ' is-on' : ''}`}
-          title={p.enabled ? t('models.enabled') : t('models.disabled')}
-        />
+      <button
+        key={p.id}
+        className={`provider-row${p.sponsor ? ' is-sponsor' : ''}`}
+        onClick={() => openProvider(p.id)}
+      >
+        {p.sponsor ? (
+          p.sponsor.logo ? (
+            <img className="provider-row__logo" src={p.sponsor.logo} alt="" />
+          ) : (
+            <span className="provider-row__logo" style={{ background: p.accent }}>
+              <Cloud size={14} aria-hidden="true" />
+            </span>
+          )
+        ) : (
+          <span
+            className={`provider-row__dot${p.enabled ? ' is-on' : ''}`}
+            title={p.enabled ? t('models.enabled') : t('models.disabled')}
+          />
+        )}
         <span className="provider-row__main">
           <span className="provider-row__name">
             <span className="provider-row__name-text">{p.name}</span>
+            {p.sponsor && (
+              <span className="tag-sponsor">
+                <Star size={10} fill="currentColor" aria-hidden="true" />
+                {p.sponsor.badge}
+              </span>
+            )}
             {/* 对话模型是常态不加标签；决策模型标出用途 */}
             {isDecision && <span className="tag tag--decision">{t('models.tagDecision')}</span>}
           </span>
           <span className="provider-row__sub">
-            {isDecision
-              ? t('models.rowThreshold').replace('{n}', String(p.threshold ?? 0.6))
-              : t('models.modelCount').replace('{count}', String(p.models.length))}
+            {p.sponsor
+              ? [
+                  t('models.sponsorBuiltin'),
+                  ...(hasKey(p.id) ? [t('models.sponsorConfigured')] : []),
+                  t('models.modelCount').replace('{count}', String(p.models.length))
+                ].join(' · ')
+              : isDecision
+                ? t('models.rowThreshold').replace('{n}', String(p.threshold ?? 0.6))
+                : t('models.modelCount').replace('{count}', String(p.models.length))}
           </span>
         </span>
         <span className="provider-row__aside">
+          {p.sponsor && (
+            <span
+              className={`provider-row__dot${p.enabled ? ' is-on' : ''}`}
+              title={p.enabled ? t('models.enabled') : t('models.disabled')}
+            />
+          )}
           {p.enabled && !hasKey(p.id) && <AlertTriangle className="provider-row__warn" size={14} />}
           <ChevronRight size={16} />
         </span>
@@ -165,7 +207,7 @@ export function ModelSettings(): React.JSX.Element {
   // 已有模型时先确认（避免覆盖用户既有清单）；套用后同步名称输入草稿。
   const onPickPreset = async (presetId: string): Promise<void> => {
     if (!selectedProvider) return
-    const preset = providerPresets.find((p) => p.id === presetId)
+    const preset = presetChoices.find((p) => p.id === presetId)
     if (!preset) {
       setPresetSel('')
       return
@@ -453,6 +495,12 @@ export function ModelSettings(): React.JSX.Element {
             ) : (
               <h2 className="provider-detail__name">{selectedProvider.name}</h2>
             )}
+            {selectedProvider.sponsor && (
+              <span className="tag-sponsor">
+                <Star size={10} fill="currentColor" aria-hidden="true" />
+                {selectedProvider.sponsor.badge}
+              </span>
+            )}
             {/* 用途标签：只标决策模型（与列表行一致） */}
             {selectedProvider.purpose === 'decision' && (
               <span className="tag tag--decision">{t('models.tagDecision')}</span>
@@ -488,9 +536,19 @@ export function ModelSettings(): React.JSX.Element {
                       )
                     },
                     { separator: true },
-                    ...providerPresets.map((p) => ({
+                    ...presetChoices.map((p) => ({
                       value: p.id,
                       label: p.name,
+                      ...(p.sponsor
+                        ? {
+                            badge: (
+                              <span className="tag-sponsor">
+                                <Star size={10} fill="currentColor" aria-hidden="true" />
+                                {p.sponsor.badge}
+                              </span>
+                            )
+                          }
+                        : {}),
                       lead: <span className="select-dot" style={{ background: p.accent }} />
                     }))
                   ]}

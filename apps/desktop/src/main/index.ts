@@ -13,6 +13,7 @@ import { getAppIcon, getTrayIcon } from './services/tray-icon'
 import { registerWorkspaceIpc } from './services/workspace'
 import { registerSecretsIpc } from './services/secrets'
 import { registerProviderIpc } from './services/provider'
+import { registerSponsorIpc } from './services/sponsor'
 import { hasActiveTurns, registerChatIpc, settleActiveTurns } from './services/chat'
 import { registerContextUsageIpc } from './services/context-usage'
 import { registerReadSyncIpc } from './services/read-sync'
@@ -414,6 +415,9 @@ if (!app.requestSingleInstanceLock()) {
 
   // 服务商探针（拉取模型清单，复用密钥解密）
   registerProviderIpc()
+
+  // 赞助商内置中转站（随包内置默认配置，启动时向远端验证一次）
+  registerSponsorIpc()
 
   // 会话编排（Agent 主循环：流式 → 工具 → 权限 → 回灌）
   registerChatIpc(() => mainWindow)

@@ -30,6 +30,8 @@ import { Check, ChevronDown } from 'lucide-react'
 export interface SelectOption<V> {
   value: V
   label: string
+  /** 标签文字右侧的行内徽标（如「赞助商」带星标签）。收起态与浮层都会显示。 */
+  badge?: ReactNode
   /** 第二行说明。 */
   sub?: string
   /** 左侧图形：色点 / 图标 / 头像（select-dot / select-icon / select-ava）。 */
@@ -230,7 +232,14 @@ export function Select<V>(props: SingleProps<V> | MultiProps<V>): React.JSX.Elem
     display = cur ? (
       <>
         {cur.lead && <span className="select__lead">{cur.lead}</span>}
-        <span className="select__label">{cur.label}</span>
+        {cur.badge ? (
+          <span className="select__label select__label--badge">
+            <span className="select__label-text">{cur.label}</span>
+            {cur.badge}
+          </span>
+        ) : (
+          <span className="select__label">{cur.label}</span>
+        )}
       </>
     ) : (
       <span className="select__label select__placeholder">{placeholder ?? String(props.value ?? '')}</span>
@@ -300,7 +309,10 @@ export function Select<V>(props: SingleProps<V> | MultiProps<V>): React.JSX.Elem
                   >
                     {e.lead}
                     <span className="select-menu__main">
-                      <span className="select-menu__name">{e.label}</span>
+                      <span className="select-menu__name">
+                        <span className="select-menu__label">{e.label}</span>
+                        {e.badge}
+                      </span>
                       {e.sub && <span className="select-menu__sub">{e.sub}</span>}
                     </span>
                     <Check size={15} className="select-menu__check" />

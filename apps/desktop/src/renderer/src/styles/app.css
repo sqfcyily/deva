@@ -2334,6 +2334,124 @@ button.tl__line:hover {
   color: var(--fg-muted);
   margin-bottom: var(--space-3);
 }
+/* 赞助商内置中转站：引导卡首行整行卡片，置于所有服务商之前 */
+.setup__sponsor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  margin-bottom: var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-radius: var(--radius);
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)),
+    var(--bg-elevated) 62%
+  );
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.setup__sponsor:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-tint);
+}
+.setup__sponsor-logo {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  overflow: hidden;
+  color: #fff;
+  background: var(--accent);
+  object-fit: contain;
+}
+img.setup__sponsor-logo {
+  padding: 3px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: inherit;
+}
+.setup__sponsor-logo--sm {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  padding: 2px;
+}
+.setup__sponsor-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.setup__sponsor-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.setup__sponsor-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.setup__sponsor-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.setup__sponsor-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.setup__sponsor-go {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.setup__subhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 8px;
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+}
+.setup__subhead::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.setup__sponsor-note {
+  margin: -4px 0 var(--space-3);
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+}
 /* 服务商平铺：按可用宽度自动排列。 */
 .setup__grid {
   display: grid;
@@ -4745,6 +4863,49 @@ button.projmenu__item:disabled {
 .provider-row__dot.is-on {
   background: var(--success);
 }
+/* 赞助商内置中转站：列表首位、浅主题色渐变底 + Logo + 徽标 */
+.provider-row.is-sponsor {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+}
+.provider-row.is-sponsor:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.provider-row__logo {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  overflow: hidden;
+  color: #fff;
+  background: var(--accent);
+  object-fit: contain;
+}
+img.provider-row__logo {
+  padding: 2px;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: inherit;
+}
+.tag-sponsor {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.provider-detail__head .tag-sponsor {
+  margin-left: 2px;
+}
 /* 名称行（名 + 类型徽标）+ 模型数副标题两行堆叠 */
 .provider-row__main {
   flex: 1;
@@ -6208,6 +6369,21 @@ select.autotaskcard__input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.select__label--badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+.select__label--badge .select__label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select__label--badge .tag-sponsor {
+  flex: none;
+}
 .select__placeholder {
   color: var(--fg-subtle);
 }
@@ -6361,10 +6537,22 @@ select.autotaskcard__input {
   flex-direction: column;
 }
 .select-menu__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.select-menu__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.select-menu__name .tag-sponsor {
+  flex: none;
 }
 .select-menu__opt.has-sub .select-menu__name {
   font-weight: 500;

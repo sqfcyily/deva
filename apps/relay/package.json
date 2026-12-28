@@ -6,8 +6,9 @@
   "type": "module",
   "scripts": {
     "sync-page": "node scripts/sync-page.mjs",
-    "dev": "node scripts/sync-page.mjs && wrangler dev",
-    "deploy": "node scripts/sync-page.mjs && wrangler deploy",
+    "sync-sponsor": "node scripts/sync-sponsor.mjs",
+    "dev": "node scripts/sync-page.mjs && node scripts/sync-sponsor.mjs && wrangler dev",
+    "deploy": "node scripts/sync-page.mjs && node scripts/sync-sponsor.mjs && wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

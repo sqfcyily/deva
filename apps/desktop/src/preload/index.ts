@@ -5,6 +5,7 @@ import type { DeliverableInfo } from '../shared/deliverables'
 import type { PhoneLinkResult, PhonePairedEvent, PhoneQrResult, PhoneState, PhoneVia } from '../shared/phone'
 import type { AgentDraft, AutotaskDraft } from '../shared/drafts'
 import type { BrowserLiveFrame, BrowserUiState } from '../shared/browser'
+import type { SponsorResolution } from '../shared/sponsor'
 import type {
   ChatModelConfig,
   ChatSendRequest,
@@ -680,6 +681,15 @@ const api = {
     /** 顶层浅合并补丁（值为 undefined 删除该键） */
     set: (patch: Record<string, unknown>): Promise<{ ok: true }> =>
       ipcRenderer.invoke('config:set', patch)
+  },
+  /** 赞助商内置中转站启动验证结果（内置默认配置随包集成；每次启动向官方中转验证一次）。 */
+  sponsor: {
+    getConfig: (): Promise<SponsorResolution> => ipcRenderer.invoke('sponsor:get-config'),
+    onChanged: (cb: (resolution: SponsorResolution) => void): (() => void) => {
+      const listener = (_e: unknown, resolution: SponsorResolution): void => cb(resolution)
+      ipcRenderer.on('sponsor:changed', listener)
+      return () => ipcRenderer.removeListener('sponsor:changed', listener)
+    }
   },
   /** 技能（全局 ~/.deva/skills）：列出 / 读取 / 上传导入 / 删除 / 启停。渲染层不写技能文件——创建经上传，或经对话（create_skill 工具 / 主智能体直接写技能目录）。 */
   skills: {
