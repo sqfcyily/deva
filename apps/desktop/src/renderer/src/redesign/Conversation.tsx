@@ -970,11 +970,10 @@ export function Conversation({
                     icon: <ListChecks size={14} />,
                     onClick: () => setSelecting(true)
                   },
-                  // 全部清除：不必先进入选择态逐轮勾选。放在同一处右键菜单里，与「选择删除」相邻。
+                  // 清空上下文：插边界标记、不删消息（可撤销 / 从此处分支）。放在同一处右键菜单里，与「选择删除」相邻。
                   {
-                    label: t('cf.clearContext'),
+                    label: t('chat.panel.clearContext'),
                     icon: <Eraser size={14} />,
-                    danger: true,
                     onClick: onClearContext
                   }
                 ]

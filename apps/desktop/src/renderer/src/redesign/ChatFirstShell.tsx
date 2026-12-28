@@ -87,7 +87,7 @@ export function ChatFirstShell(): React.JSX.Element {
     setArchived,
     deleteSessions,
     deleteTurns,
-    clearAllContext,
+    clearContext,
     undoClear,
     branchFromClear,
     mountFocus,
@@ -510,26 +510,21 @@ export function ChatFirstShell(): React.JSX.Element {
       if (ok) deleteSession(id)
     })()
   }
-  // 全部清除：先弹居中确认框（不可撤销），确认后走 store.clearContext——清空消息与上下文，对话本身留着。
-  // 与删除分开摆：这是「倒空继续用」，不是「不要这个对话了」。
-  const clearThreadContext = (id: string, title: string): void => {
-    const name = clipName(title || t('chat.untitled'))
+  // 聊天区右键的「清空上下文」：先弹居中确认框，确认后走 store.clearContext——在记录末尾插边界标记
+  // （不删消息），模型之后的请求只看到标记之后的内容，分隔线上还能撤销或从此处分支。
+  const clearCurrentContext = (): void => {
     void (async () => {
       const ok = await dialog.confirm({
-        title: locale === 'en' ? `Clear all context in “${name}”?` : `清空 ${name} 的全部上下文？`,
-        message: t('cf.clearContextConfirm'),
+        title: t('chat.panel.clearContext'),
+        message: t('chat.panel.clearConfirm'),
         variant: 'danger',
-        confirmText: t('cf.clearContext')
+        confirmText: t('chat.panel.clearContext')
       })
       if (!ok) return
-      const done = await clearAllContext(id)
-      if (done) toast.show({ message: t('cf.clearContextDone') })
-      else toast.show({ variant: 'warning', message: t('cf.clearContextFailed') })
+      const done = await clearContext()
+      if (!done) toast.show({ variant: 'warning', message: t('chat.panel.clearBusy') })
     })()
   }
-  // 聊天区右键的「全部清除」：清的就是当前对话，标题取它此刻的名字。
-  const clearCurrentContext = (): void =>
-    clearThreadContext(currentSessionId, railSessions.find((s) => s.id === currentSessionId)?.title ?? '')
   // 重命名对话：居中输入框，预填当前标题并全选。没改不让提交；清空也可提交（= 恢复自动标题）。
   const renameThread = (id: string, title: string): void => {
     void (async () => {
