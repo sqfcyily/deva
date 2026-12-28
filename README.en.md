@@ -32,6 +32,26 @@ One conversation, a whole AI team
 
 ---
 
+## ❤️ Sponsors
+
+> [Want to appear here?](mailto:sqfcy@qq.com)
+
+<table>
+  <tr>
+    <td width="180" align="center" valign="middle">
+      <a href="mailto:sqfcy@qq.com">
+        <img src="docs/sponsors/recruiting.svg" width="150" alt="Sponsor slot available" />
+      </a>
+    </td>
+    <td valign="middle">
+      <b>Sponsor slot available</b><br />
+      Mainly open to API relay / proxy services and others. Contact <a href="mailto:sqfcy@qq.com">sqfcy@qq.com</a>.
+    </td>
+  </tr>
+</table>
+
+---
+
 Deva is a desktop AI agent that runs on your machine, with the conversation as its single entry point. Give it a goal and a persona takes it from research through hands-on work to delivery; when the work calls for a division of labor, the lead persona adds members to the current conversation, runs them in parallel and delivers the combined result. Personas, scheduled tasks, skills, MCP servers and workspace mounts can all be requested in conversation and take effect once you confirm them. All data stays on your machine.
 
 <p align="center">

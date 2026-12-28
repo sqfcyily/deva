@@ -24,6 +24,26 @@
 
 ***
 
+## ❤️ 赞助商
+
+> [想出现在这里？](mailto:sqfcy@qq.com)
+
+<table>
+  <tr>
+    <td width="180" align="center" valign="middle">
+      <a href="mailto:sqfcy@qq.com">
+        <img src="docs/sponsors/recruiting.svg" width="150" alt="赞助位招募中" />
+      </a>
+    </td>
+    <td valign="middle">
+      <b>赞助位招募中</b><br />
+      主要面向 API 中转站等服务商开放，欢迎邮件联系 <a href="mailto:sqfcy@qq.com">sqfcy@qq.com</a>。
+    </td>
+  </tr>
+</table>
+
+***
+
 Deva 是运行在本机的桌面 AI Agent，以对话为唯一入口。交代一个目标，角色即可从调研、动手到交付独立完成；工作需要分工时，主角色在当前对话中添加成员并行处理，完成后汇总交付。角色、定时任务、技能、MCP 服务与工作区挂载均可在对话中发起，经确认后生效。全部数据保存在本机。
 
 <p align="center">
