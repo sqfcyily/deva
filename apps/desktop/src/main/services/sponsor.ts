@@ -1,48 +1,28 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { httpFetch } from '../http'
 import {
   SPONSOR_CONFIG_URL,
-  normalizeCachedSponsorConfig,
+  isSponsorConfigActive,
   parseSponsorConfig,
-  type SponsorRelayConfig
+  type SponsorResolution
 } from '../../shared/sponsor'
-import { getDevaHome } from './config'
-import { writeFileAtomic } from './atomic-write'
 
 /**
- * 赞助商内置中转站：启动时从官方中转的静态资源拉取 sponsor/config.json，缓存到 ~/.deva/sponsor.json。
- * 拉取失败 / 未配置 provider 时用缓存（缓存也没有则不显示赞助商项），不阻塞启动与首次引导。
- * Logo 由主进程拉取成 data URI（渲染层 CSP 不允许远程图片）；apiHost 等字段在此严格校验。
+ * 赞助商内置中转站：打包时已把 sponsor/config.json 的 provider 集成为默认配置（见
+ * scripts/gen-sponsor-default.mjs 与 shared/sponsor-default.generated.ts），启动时界面直接显示。
+ *
+ * 每次启动验证一次远端 /sponsor/config.json：
+ * · 拉取成功且 verified：
+ *     - 远端不存在 provider / active:false / 已过期 → provider=null，界面隐藏；
+ *     - 远端配置有效 → 使用远端配置（Logo 拉取成 data URI）。
+ * · 网络失败 / 请求失败 / 返回非 JSON → 不覆盖默认集成配置（界面继续显示打包时的配置）。
  */
 
 const FETCH_TIMEOUT_MS = 3000
 const LOGO_TIMEOUT_MS = 4000
 const LOGO_MAX_BYTES = 512 * 1024
 
-let current: SponsorRelayConfig | null = null
-
-function cachePath(): string {
-  return join(getDevaHome(), 'sponsor.json')
-}
-
-function loadCache(): SponsorRelayConfig | null {
-  try {
-    const raw = JSON.parse(readFileSync(cachePath(), 'utf8')) as { provider?: unknown }
-    return normalizeCachedSponsorConfig(raw?.provider)
-  } catch {
-    return null
-  }
-}
-
-function saveCache(provider: SponsorRelayConfig | null): void {
-  try {
-    writeFileAtomic(cachePath(), JSON.stringify({ fetchedAt: Date.now(), provider }, null, 2))
-  } catch {
-    /* 缓存写失败不影响本次运行 */
-  }
-}
+let current: SponsorResolution = { verified: false, provider: null }
 
 async function fetchLogoDataUri(url: string): Promise<string | undefined> {
   try {
@@ -68,32 +48,43 @@ function broadcast(): void {
   }
 }
 
-async function refreshSponsorConfig(): Promise<void> {
+async function verifySponsorConfig(): Promise<void> {
+  let raw: unknown
   try {
     const res = await httpFetch(SPONSOR_CONFIG_URL, {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { accept: 'application/json' }
     })
-    if (!res.ok) return
-    const raw: unknown = await res.json()
-    const parsed = parseSponsorConfig(raw, SPONSOR_CONFIG_URL)
-    if (parsed?.logo) {
-      const logo = await fetchLogoDataUri(parsed.logo)
-      if (logo) parsed.logo = logo
-      else delete parsed.logo
+    // 远端明确没有这份配置：视为不存在，隐藏赞助商内置中转站
+    if (res.status === 404 || res.status === 410) {
+      current = { verified: true, provider: null }
+      broadcast()
+      return
     }
-    const changed = JSON.stringify(parsed) !== JSON.stringify(current)
-    current = parsed
-    saveCache(current)
-    if (changed) broadcast()
+    if (!res.ok) return
+    raw = await res.json()
   } catch {
-    /* 离线 / 网络失败 / 配置不合法：保留缓存或空配置 */
+    // 网络不好 / 超时 / 非 JSON：验证未完成，保留打包时的默认集成配置
+    return
   }
+
+  const parsed = parseSponsorConfig(raw, SPONSOR_CONFIG_URL)
+  if (!parsed || !isSponsorConfigActive(parsed)) {
+    current = { verified: true, provider: null }
+    broadcast()
+    return
+  }
+  if (parsed.logo) {
+    const logo = await fetchLogoDataUri(parsed.logo)
+    if (logo) parsed.logo = logo
+    else delete parsed.logo
+  }
+  current = { verified: true, provider: parsed }
+  broadcast()
 }
 
 export function registerSponsorIpc(): void {
-  current = loadCache()
-  ipcMain.handle('sponsor:get-config', (): SponsorRelayConfig | null => current)
-  // 后台拉取，不阻塞启动；窗口尚未就绪时渲染层首次 get-config 也能拿到缓存。
-  void refreshSponsorConfig()
+  ipcMain.handle('sponsor:get-config', (): SponsorResolution => current)
+  // 每次启动验证一次，不阻塞启动与首次引导
+  void verifySponsorConfig()
 }

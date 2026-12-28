@@ -8,16 +8,17 @@
   "license": "MIT",
   "desktopName": "deva.desktop",
   "scripts": {
-    "dev": "npm run build:mobile && electron-vite dev",
-    "build": "electron-vite build && npm run build:mobile",
+    "gen:sponsor": "node scripts/gen-sponsor-default.mjs",
+    "dev": "npm run gen:sponsor && npm run build:mobile && electron-vite dev",
+    "build": "npm run gen:sponsor && electron-vite build && npm run build:mobile",
     "build:mobile": "vite build --config vite.mobile.config.ts",
     "start": "electron-vite preview",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "build:win": "electron-vite build && electron-builder --win",
-    "build:mac": "electron-vite build && electron-builder --mac",
-    "build:linux": "electron-vite build && electron-builder --linux"
+    "typecheck": "npm run gen:sponsor && npm run typecheck:node && npm run typecheck:web",
+    "build:win": "npm run gen:sponsor && electron-vite build && electron-builder --win",
+    "build:mac": "npm run gen:sponsor && electron-vite build && electron-builder --mac",
+    "build:linux": "npm run gen:sponsor && electron-vite build && electron-builder --linux"
   },
   "dependencies": {
     "@electron-toolkit/utils": "^3.0.0",

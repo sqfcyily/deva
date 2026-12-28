@@ -5,7 +5,7 @@ import type { DeliverableInfo } from '../shared/deliverables'
 import type { PhoneLinkResult, PhonePairedEvent, PhoneQrResult, PhoneState, PhoneVia } from '../shared/phone'
 import type { AgentDraft, AutotaskDraft } from '../shared/drafts'
 import type { BrowserLiveFrame, BrowserUiState } from '../shared/browser'
-import type { SponsorRelayConfig } from '../shared/sponsor'
+import type { SponsorResolution } from '../shared/sponsor'
 import type {
   ChatModelConfig,
   ChatSendRequest,
@@ -682,11 +682,11 @@ const api = {
     set: (patch: Record<string, unknown>): Promise<{ ok: true }> =>
       ipcRenderer.invoke('config:set', patch)
   },
-  /** 赞助商内置中转站配置（主进程从官方中转的 /sponsor/config.json 拉取并缓存）。 */
+  /** 赞助商内置中转站启动验证结果（内置默认配置随包集成；每次启动向官方中转验证一次）。 */
   sponsor: {
-    getConfig: (): Promise<SponsorRelayConfig | null> => ipcRenderer.invoke('sponsor:get-config'),
-    onChanged: (cb: (config: SponsorRelayConfig | null) => void): (() => void) => {
-      const listener = (_e: unknown, config: SponsorRelayConfig | null): void => cb(config)
+    getConfig: (): Promise<SponsorResolution> => ipcRenderer.invoke('sponsor:get-config'),
+    onChanged: (cb: (resolution: SponsorResolution) => void): (() => void) => {
+      const listener = (_e: unknown, resolution: SponsorResolution): void => cb(resolution)
       ipcRenderer.on('sponsor:changed', listener)
       return () => ipcRenderer.removeListener('sponsor:changed', listener)
     }

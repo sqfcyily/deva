@@ -28,11 +28,13 @@
 | `provider.name` | 服务商名称 |
 | `provider.badge` | 徽标文案（默认「赞助商」） |
 | `provider.description` | 引导卡简介 |
-| `provider.logo` | Logo 路径（相对本目录，如 `logos/xxx.svg`） |
+| `provider.logo` | Logo 路径（相对本目录，如 `logos/xxx.svg`；打包时会内联进客户端） |
 | `provider.accent` | 品牌色（如 `#006eff`） |
 | `provider.adapter` | 接口协议：`openai` / `anthropic` / `responses` |
 | `provider.apiHost` | 接口地址（必须 `https://`） |
 | `provider.docUrl` | 注册 / 获取密钥链接（也兼容 `url`） |
+| `provider.startsAt` | 可选：生效时间（ISO 8601）；未到时间不显示 |
+| `provider.expiresAt` | 可选：过期时间（ISO 8601，也兼容 `endsAt`）；到期不显示 |
 | `provider.active` | 是否启用；`false` 时客户端不显示 |
 
 示例：
@@ -48,9 +50,26 @@
   "accent": "#006eff",
   "adapter": "openai",
   "apiHost": "https://relay.example.com/v1",
-  "docUrl": "https://relay.example.com/register?aff=deva"
+  "docUrl": "https://relay.example.com/register?aff=deva",
+  "startsAt": "2026-01-01T00:00:00+08:00",
+  "expiresAt": "2027-01-01T00:00:00+08:00"
 }
 ```
+
+## 客户端内置与启动验证
+
+打包 / 构建客户端时（`apps/desktop` 的 `dev`、`build`、`build:*`、`typecheck` 都会先执行
+`scripts/gen-sponsor-default.mjs`），会读取本目录的 `config.json`，把 `provider` 与内联 Logo 写入
+`apps/desktop/src/shared/sponsor-default.generated.ts`，作为默认集成配置随应用打包。因此客户端启动时
+无需等待网络即可显示赞助商中转站。
+
+每次启动客户端后会向远端 `https://m.deva.chat/sponsor/config.json` 验证一次：
+
+- 远端不存在 `provider`、`active: false`、已过期（`expiresAt` 到期）或尚未生效（`startsAt` 未到）：隐藏赞助商中转站；
+- 远端配置有效：使用远端配置（可更新文案 / 链接 / Logo 等）；
+- 网络不好、超时或读取失败：保留打包时内置的默认配置继续显示。
+
+修改本目录配置后，已安装用户要等下次启动验证成功才会跟随更新；新安装包需要在构建前更新配置并重新打包。
 
 ## 同步
 
