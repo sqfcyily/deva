@@ -1,7 +1,19 @@
 {
   "version": 1,
   "updatedAt": "2026-12-28",
-  "provider": null,
+  "provider": {
+    "id": "sponsor-relay",
+    "active": true,
+    "pinned": true,
+    "name": "赞助商中转站",
+    "badge": "赞助商",
+    "description": "内置中转站 · 一键接入 Claude / GPT / Gemini 等主流模型（测试配置）",
+    "logo": "logos/tencent-cloud.svg",
+    "accent": "#5b5bd6",
+    "adapter": "openai",
+    "apiHost": "https://relay.example.com/v1",
+    "docUrl": "https://relay.example.com/register?aff=deva"
+  },
   "sponsors": [
     {
       "id": "tencent-cloud",
