@@ -912,6 +912,8 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
     const s = getSession(sessionId)
     if (!s) return null
     if (historyLocked(sessionId)) return null
+    // 空对话或上次清空后还没产生新消息：不再插一条空边界（连续两条标记之间没有任何内容）。
+    if (s.messages.length === 0 || isClearedMarker(s.messages[s.messages.length - 1])) return displayOf(s)
     s.messages.push({ role: 'user', content: CLEAR_MARKER })
     // 上一轮的真实输入量描述的是「清空前」的长历史，留着会让下一轮误触发压缩、上下文占用也显示旧值。
     s.lastInputTokens = undefined

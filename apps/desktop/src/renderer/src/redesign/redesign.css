@@ -1938,6 +1938,10 @@ body.cf-resizing-y * {
 .cf-msg.is-compaction {
   grid-template-columns: minmax(0, 1fr);
 }
+/* 清空上下文分隔线：同样不占头像列，胶囊与分隔线占满整行（见 .msg__cleared） */
+.cf-msg.is-cleared {
+  grid-template-columns: minmax(0, 1fr);
+}
 .cf-notify {
   display: inline-flex;
   align-items: center;

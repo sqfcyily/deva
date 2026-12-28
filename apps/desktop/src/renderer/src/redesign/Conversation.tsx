@@ -308,6 +308,7 @@ export function Conversation({
     selection: string
     quote: string
     canDelete: boolean
+    canClear: boolean
   } | null>(null)
   // 每条消息所属轮下标：与 groupTurns 同源（每遇 user +1），前言为 -1；供常态渲染在根节点标注 data-turn。
   const turnOf = useMemo(() => {
@@ -566,12 +567,22 @@ export function Conversation({
     const sel = window.getSelection()
     const selection = (sel?.toString() ?? '').trim()
     const canDelete = !streaming && messages.length > 0
-    if (!selection && !canDelete) return
+    // 「开启新对话」只要不在流式中就提供——对话清空后没有新内容时，右键仍能再次开启。
+    const canClear = !streaming
+    if (!selection && !canDelete && !canClear) return
     e.preventDefault()
     const hit = (e.target as HTMLElement).closest('[data-turn]') as HTMLElement | null
     const n = hit ? Number(hit.dataset.turn) : NaN
     const turn = Number.isInteger(n) && n >= 0 ? n : null
-    setCtxMenu({ x: e.clientX, y: e.clientY, turn, selection, quote: selection ? quoteOf(sel) : '', canDelete })
+    setCtxMenu({
+      x: e.clientX,
+      y: e.clientY,
+      turn,
+      selection,
+      quote: selection ? quoteOf(sel) : '',
+      canDelete,
+      canClear
+    })
   }
   // 复制选中文字到系统剪贴板：优先走原生 clipboard 桥（sandbox 下最稳），失败回退 navigator.clipboard。
   const copySelection = (text: string): void => {
@@ -978,8 +989,12 @@ export function Conversation({
                     label: t('cf.selectToDelete'),
                     icon: <ListChecks size={14} />,
                     onClick: () => setSelecting(true)
-                  },
-                  // 清空上下文：插边界标记、不删消息（可撤销 / 从此处分支）。放在同一处右键菜单里，与「选择删除」相邻。
+                  }
+                ]
+              : []),
+            ...(ctxMenu.canClear
+              ? [
+                  // 开启新对话：插边界标记、不删消息（可撤销 / 从此处分支）。放在同一处右键菜单里，与「选择删除」相邻。
                   {
                     label: t('chat.panel.clearContext'),
                     icon: <Eraser size={14} />,
