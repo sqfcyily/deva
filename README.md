@@ -31,13 +31,14 @@
 <table>
   <tr>
     <td width="180" align="center" valign="middle">
-      <a href="mailto:sqfcy@qq.com">
-        <img src="docs/sponsors/recruiting.svg" width="150" alt="赞助位招募中" />
+      <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">
+        <img src="docs/sponsors/tencent-cloud.svg" width="150" alt="腾讯云" />
       </a>
     </td>
     <td valign="middle">
-      <b>赞助位招募中</b><br />
-      主要面向 API 中转站等服务商开放，欢迎邮件联系 <a href="mailto:sqfcy@qq.com">sqfcy@qq.com</a>。
+      <b>腾讯云</b><br />
+      云服务器、云数据库、COS、CDN、短信等云产品特惠热卖中。
+      <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">立即访问</a>
     </td>
   </tr>
 </table>

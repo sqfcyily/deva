@@ -39,13 +39,14 @@ One conversation, a whole AI team
 <table>
   <tr>
     <td width="180" align="center" valign="middle">
-      <a href="mailto:sqfcy@qq.com">
-        <img src="docs/sponsors/recruiting.svg" width="150" alt="Sponsor slot available" />
+      <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">
+        <img src="docs/sponsors/tencent-cloud.svg" width="150" alt="Tencent Cloud" />
       </a>
     </td>
     <td valign="middle">
-      <b>Sponsor slot available</b><br />
-      Mainly open to API relay / proxy services and others. Contact <a href="mailto:sqfcy@qq.com">sqfcy@qq.com</a>.
+      <b>Tencent Cloud</b><br />
+      Cloud servers, cloud databases, COS, CDN, SMS and more on sale.
+      <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">Learn more</a>
     </td>
   </tr>
 </table>
