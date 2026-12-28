@@ -520,7 +520,7 @@ export function ChatFirstShell(): React.JSX.Element {
         title: t('chat.panel.clearContext'),
         message: t('chat.panel.clearConfirm'),
         variant: 'danger',
-        confirmText: t('chat.panel.clearContext')
+        confirmText: t('chat.panel.clearOk')
       })
       if (!ok) return
       const done = await clearContext()

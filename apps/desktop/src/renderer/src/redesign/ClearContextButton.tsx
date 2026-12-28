@@ -19,7 +19,7 @@ export function ClearContextButton(): React.JSX.Element {
     const ok = await dialog.confirm({
       title: t('chat.panel.clearContext'),
       message: t('chat.panel.clearConfirm'),
-      confirmText: t('chat.panel.clearContext'),
+      confirmText: t('chat.panel.clearOk'),
       variant: 'danger'
     })
     if (ok) void clearContext()
