@@ -34,6 +34,7 @@ import {
 import { RewindModal } from './RewindModal'
 import { fill, useStableCallback } from './shell-common'
 import { ContextMenu } from './ContextMenu'
+import { canStartNewContext } from './ClearNotice'
 import { type MemberEntry, MemberBar, type MemberWait, MemberAsks } from './MemberBar'
 import { TaskBar, TaskLogHead, MemberLogHead } from './TaskBar'
 import {
@@ -309,6 +310,7 @@ export function Conversation({
     quote: string
     canDelete: boolean
     canClear: boolean
+    clearEnabled: boolean
   } | null>(null)
   // 每条消息所属轮下标：与 groupTurns 同源（每遇 user +1），前言为 -1；供常态渲染在根节点标注 data-turn。
   const turnOf = useMemo(() => {
@@ -567,8 +569,9 @@ export function Conversation({
     const sel = window.getSelection()
     const selection = (sel?.toString() ?? '').trim()
     const canDelete = !streaming && messages.length > 0
-    // 「开启新对话」只要不在流式中就提供——对话清空后没有新内容时，右键仍能再次开启。
+    // 「开启新对话」不在流式中就列出；但清空后还没发过新消息（或空对话）时置灰不可点，避免重复开启。
     const canClear = !streaming
+    const clearEnabled = !streaming && canStartNewContext(messages)
     if (!selection && !canDelete && !canClear) return
     e.preventDefault()
     const hit = (e.target as HTMLElement).closest('[data-turn]') as HTMLElement | null
@@ -581,7 +584,8 @@ export function Conversation({
       selection,
       quote: selection ? quoteOf(sel) : '',
       canDelete,
-      canClear
+      canClear,
+      clearEnabled
     })
   }
   // 复制选中文字到系统剪贴板：优先走原生 clipboard 桥（sandbox 下最稳），失败回退 navigator.clipboard。
@@ -998,6 +1002,8 @@ export function Conversation({
                   {
                     label: t('chat.panel.clearContext'),
                     icon: <Eraser size={14} />,
+                    disabled: !ctxMenu.clearEnabled,
+                    title: !ctxMenu.clearEnabled ? t('chat.panel.clearNoContent') : undefined,
                     onClick: onClearContext
                   }
                 ]

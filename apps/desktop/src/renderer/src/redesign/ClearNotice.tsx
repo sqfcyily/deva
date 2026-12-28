@@ -12,6 +12,18 @@ import { Archive, Eraser, GitBranch, MoreHorizontal, Trash2 } from 'lucide-react
 import { useI18n } from '../i18n/i18n'
 import { fill } from './shell-common'
 
+/**
+ * 当前对话是否还能「开启新对话」：必须自上次清空之后产生了新内容（没有清空标记时则要有消息）。
+ * 空对话、或清空后还没发过消息时返回 false——此时再开启没有意义（不会出现「以上 0 条」这种空边界）。
+ */
+export function canStartNewContext(
+  messages: { role: string; blocks: { kind: string }[] }[]
+): boolean {
+  if (messages.length === 0) return false
+  const last = messages[messages.length - 1]
+  return !(last.role === 'assistant' && last.blocks.length === 1 && last.blocks[0]?.kind === 'cleared')
+}
+
 export function ClearNotice({
   count,
   showActions = false,

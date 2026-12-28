@@ -256,7 +256,8 @@ const zhCN: MessageTree = {
       clearContext: '开启新对话',
       clearBusy: '回合进行中，先停止本轮再开启',
       clearConfirm: '开启后，以上内容不再发给模型，但仍保留在对话中。',
-      clearOk: '开启'
+      clearOk: '开启',
+      clearNoContent: '发送消息后才能开启新对话',
     },
     empty: '有什么可以帮你？',
     emptyHint: '描述任务，Deva 会读写项目文件、按需请求授权来完成。',
@@ -1848,7 +1849,8 @@ const en: MessageTree = {
       clearContext: 'Start new conversation',
       clearBusy: 'The model is responding — stop the turn first',
       clearConfirm: 'Earlier messages stay in this chat, but are no longer sent to the model.',
-      clearOk: 'Start'
+      clearOk: 'Start',
+      clearNoContent: 'Send a message before starting another new conversation',
     },
     empty: 'How can I help?',
     emptyHint: 'Describe a task; Deva reads and writes project files, asking permission as needed.',
