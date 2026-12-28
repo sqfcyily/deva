@@ -247,6 +247,18 @@ export function insertMessage(req: ChatInsertRequest, fromRemote = false, dispat
   return { ok: true }
 }
 
+/**
+ * 立即送达某会话待插入的消息：中断当前这一轮（同「立即插入」），收尾时把队里的消息作为下一轮立刻发出。
+ * 没有待插入消息、对话不忙或当前轮不接受插入时返回 false。
+ */
+export function interruptInserts(sessionId: string): boolean {
+  const turnId = busySessions.get(sessionId)
+  if (!turnId || !insertableTurns.has(turnId)) return false
+  if (!pendingInserts.get(sessionId)?.length) return false
+  abortTurn(turnId, 'interrupt')
+  return true
+}
+
 /** 取走某会话全部待送达的插入消息：原文合并成一段，附件按插入先后排、按路径去重（没有则 null）。 */
 export function takeInserts(sessionId: string): TakenInserts | null {
   const queue = pendingInserts.get(sessionId)

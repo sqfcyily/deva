@@ -105,6 +105,7 @@ import { memberDispatches, memberGroupDone, markMemberSetting, setMemberFolder, 
 import {
   type ScheduledTurnResult,
   insertMessage,
+  interruptInserts,
   takeInserts,
   compactWithStatus,
   runScheduledTurn,
@@ -589,6 +590,8 @@ export function registerChatIpc(getWin: () => BrowserWindow | null): void {
 
   // 回合进行中插入消息（见 insertMessage）；撤回全部待送达的，返回合并后的原文与附件供放回输入框。
   ipcMain.handle('chat:insert', (_e, payload: ChatInsertRequest): ChatInsertResult => insertMessage(payload))
+  // 立即送达待插入消息：中断当前轮，让队里的消息成为下一轮（输入框上方胶囊的「立即插入」按钮）。
+  ipcMain.handle('chat:interrupt-inserts', (_e, sessionId: string): boolean => interruptInserts(sessionId))
   ipcMain.handle(
     'chat:withdraw-inserts',
     (_e, sessionId: string): TakenInserts => takeInserts(sessionId) ?? { text: '', attachments: [] }

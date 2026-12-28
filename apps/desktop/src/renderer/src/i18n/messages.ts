@@ -1402,7 +1402,7 @@ const zhCN: MessageTree = {
       files: '{n} 个附件',
       withdraw: '撤回',
       now: '立即插入',
-      nowHint: '立即插入（Ctrl+Enter）：中断当前的思考或执行，马上交给 {name}'
+      nowHint: '立即插入：中断当前的思考或执行，马上发出待插入消息'
     },
     newline: '换行',
     cancel: '取消',
@@ -2987,7 +2987,7 @@ const en: MessageTree = {
       files: '{n} attachments',
       withdraw: 'Withdraw',
       now: 'Insert now',
-      nowHint: 'Insert now (Ctrl+Enter): stop the current thinking or tool run and send this to {name} right away'
+      nowHint: 'Insert now: stop the current thinking or tool run and send the queued message right away'
     },
     newline: 'newline',
     cancel: 'Cancel',

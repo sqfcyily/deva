@@ -816,6 +816,9 @@ const api = {
     /** 撤回某对话全部待送达的插入消息，返回合并后的原文（没有则为空串）与附件。 */
     withdrawInserts: (sessionId: string): Promise<TakenInserts> =>
       ipcRenderer.invoke('chat:withdraw-inserts', sessionId),
+    /** 立即送达某对话待插入的消息：中断当前轮，让队里的消息马上作为下一轮发出。 */
+    interruptInserts: (sessionId: string): Promise<boolean> =>
+      ipcRenderer.invoke('chat:interrupt-inserts', sessionId),
     /** 手动压缩历史（/compact）：无后续模型轮，只回发 compacted + done 事件。 */
     compact: (req: ChatCompactRequest): Promise<{ turnId: string }> =>
       ipcRenderer.invoke('chat:compact', req),

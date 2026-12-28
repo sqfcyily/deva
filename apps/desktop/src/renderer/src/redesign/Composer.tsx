@@ -166,14 +166,15 @@ export function restoreToComposer(sessionId: string, text: string, attachments: 
 
 /**
  * 待送达的插入消息（输入框上方，与待办清单、后台任务胶囊同一排）：回合进行中插入、当前步骤还没结束的消息。
- * 「撤回」把文字与附件放回输入框，可以改完再插入；送达后胶囊消失，消息出现在执行步骤里。多条显示条数，送达时合并成一条。
+ * 「立即插入」中断当前思考 / 执行，马上把队里的消息作为下一轮发出；「撤回」把文字与附件放回输入框，可以改完再插入。
+ * 送达后胶囊消失，消息出现在执行步骤里。多条显示条数，送达时合并成一条。
  * 带附件的在文字后加一枚回形针（多个时带数量），附件名挂在悬停上——胶囊文字最多 160px，写文件名会把正文挤没；
  * 只有附件没有文字时，文字位置写附件名（多个写「N 个附件」）。
  */
 function InsertCapsule({ sessionId }: { sessionId: string }): React.JSX.Element | null {
   const { t } = useI18n()
   const { pendingInserts } = useChatState()
-  const { withdrawInserts } = useChatActions()
+  const { withdrawInserts, interruptInserts } = useChatActions()
   const [busy, setBusy] = useState(false)
   const order = useDockOrder(pendingInserts.length > 0, sessionId)
   if (pendingInserts.length === 0) return null
@@ -190,6 +191,10 @@ function InsertCapsule({ sessionId }: { sessionId: string }): React.JSX.Element 
     void withdrawInserts()
       .then((back) => restoreToComposer(sessionId, back.text, back.attachments))
       .finally(() => setBusy(false))
+  }
+  const insertNow = (): void => {
+    setBusy(true)
+    void interruptInserts().finally(() => setBusy(false))
   }
   return (
     <div className="cf-ins" style={{ order }}>
@@ -208,6 +213,15 @@ function InsertCapsule({ sessionId }: { sessionId: string }): React.JSX.Element 
         {pendingInserts.length > 1 && (
           <span className="cf-ins__count">{t('cf.insert.count').replace('{n}', String(pendingInserts.length))}</span>
         )}
+        <button
+          type="button"
+          className="cf-bg__stop cf-ins__now"
+          title={t('cf.insert.nowHint')}
+          disabled={busy}
+          onClick={insertNow}
+        >
+          {t('cf.insert.now')}
+        </button>
         <button type="button" className="cf-bg__stop" disabled={busy} onClick={withdraw}>
           {t('cf.insert.withdraw')}
         </button>
@@ -977,28 +991,17 @@ export const Composer = memo(function Composer({
             )}
             <ModelPanel />
             {/* 回合进行中只有一枚键：输入框有文字＝「发送」（插入当前轮），空＝「停止」（只放图标，与发送同宽不跳动）。
-                有文字时不出停止，要停先清空输入框。 */}
+                有文字时不出停止，要停先清空输入框。「立即插入」在输入框上方的待插入胶囊上。 */}
             {streaming ? (
               canInsert ? (
-                <>
-                  <button
-                    className="cf-send"
-                    type="button"
-                    title={t('cf.insert.hint').replace('{name}', name)}
-                    onClick={() => insertNow()}
-                  >
-                    {t('cf.send')}
-                  </button>
-                  {/* 立即插入：中断正在进行的思考 / 生成 / 工具执行，马上把这条消息作为下一轮发出。 */}
-                  <button
-                    className="cf-send cf-send--now"
-                    type="button"
-                    title={t('cf.insert.nowHint').replace('{name}', name)}
-                    onClick={() => insertNow(true)}
-                  >
-                    {t('cf.insert.now')}
-                  </button>
-                </>
+                <button
+                  className="cf-send"
+                  type="button"
+                  title={t('cf.insert.hint').replace('{name}', name)}
+                  onClick={() => insertNow()}
+                >
+                  {t('cf.send')}
+                </button>
               ) : (
                 <button
                   className="cf-send is-stop"

@@ -2831,21 +2831,20 @@ button.cf-mask__pill:hover {
 .cf-send.is-stop:hover {
   background: var(--border);
 }
-/* 立即插入（回合进行中、输入框有内容时与「发送」并排）：描边次级样式，与主按钮（常规插入）区分开。 */
-.cf-send--now {
-  min-width: 0;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--fg);
-  font-weight: 500;
-}
-.cf-send--now:hover {
-  background: var(--bg-hover);
-}
 /* 待送达的插入消息胶囊：外观同后台任务胶囊（.cf-bg__pill），图标与「待插入」用主题色 */
 .cf-ins__pill {
   cursor: default;
+}
+/* 胶囊上的「立即插入」：主题色强调，悬停不变红 */
+.cf-bg__stop.cf-ins__now {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  font-weight: 600;
+}
+.cf-bg__stop.cf-ins__now:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-tint);
 }
 .cf-ins__icon {
   flex: none;

@@ -516,6 +516,8 @@ interface ChatContextValue {
   memberProgress: MemberProgressGroup[]
   /** 撤回当前会话全部待送达的插入消息，返回合并后的原文（已送达或没有则为空串）与附件。 */
   withdrawInserts: () => Promise<{ text: string; attachments: SendAttachment[] }>
+  /** 立即送达当前会话待插入的消息：中断当前轮，让队里的消息马上作为下一轮发出。 */
+  interruptInserts: () => Promise<boolean>
   /**
    * 订阅「插入消息被退回」（回合被停止或出错时还没送达）：(sessionId, 原文, 附件)。返回取消订阅函数。
    * 由输入框所在的外壳把原文与附件放回对应会话的输入框。
@@ -568,6 +570,7 @@ const ACTION_KEYS: Record<ChatActionKey, true> = {
   removeMember: true,
   insert: true,
   withdrawInserts: true,
+  interruptInserts: true,
   onInsertsReturned: true
 }
 
@@ -2117,6 +2120,14 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       }
     }
 
+    const interruptInserts = async (): Promise<boolean> => {
+      try {
+        return await window.deva.chat.interruptInserts(sessionIdRef.current)
+      } catch {
+        return false
+      }
+    }
+
     // 新建 / 切换 / 删除随时可用——即使别的会话正在流式（这正是多对话并行的关键）。
     // 对话优先外壳可传 personaId 绑定身份、focusRoot 预设聚焦、model 快照角色偏好模型；旧壳零参调用行为不变。
     const newSession = (personaId?: string, focusRoot?: string | null, model?: string): void => {
@@ -2556,6 +2567,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       pendingInserts: insertStates.get(currentSessionId) ?? NO_INSERTS,
       memberProgress: progressStates.get(currentSessionId) ?? NO_PROGRESS,
       withdrawInserts,
+      interruptInserts,
       onInsertsReturned
     }
   }, [
