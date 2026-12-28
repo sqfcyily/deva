@@ -4892,6 +4892,7 @@ img.provider-row__logo {
   flex: none;
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   padding: 1px 7px;
   border-radius: var(--radius-full);
   background: var(--accent-tint);
@@ -6368,6 +6369,21 @@ select.autotaskcard__input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.select__label--badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+.select__label--badge .select__label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select__label--badge .tag-sponsor {
+  flex: none;
+}
 .select__placeholder {
   color: var(--fg-subtle);
 }
@@ -6521,10 +6537,22 @@ select.autotaskcard__input {
   flex-direction: column;
 }
 .select-menu__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.select-menu__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.select-menu__name .tag-sponsor {
+  flex: none;
 }
 .select-menu__opt.has-sub .select-menu__name {
   font-weight: 500;

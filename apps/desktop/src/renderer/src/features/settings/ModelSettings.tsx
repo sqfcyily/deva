@@ -15,7 +15,8 @@ import {
   ChevronRight,
   Cloud,
   Pencil,
-  Wrench
+  Wrench,
+  Star
 } from 'lucide-react'
 import { useI18n } from '../../i18n/i18n'
 import { useModels } from '../../store/models'
@@ -130,12 +131,10 @@ export function ModelSettings(): React.JSX.Element {
   //（view 每次挂载都从 'list' 起，不存在被持久化的选中项直接落进决策详情的情况）。
   // 主进程运行时（services/decision.ts）与本文件的决策分支一并保留，
   // 恢复时改回此处过滤 + 右上角「新增」按钮即可。
-  // 赞助商内置中转站始终展示并置顶（即使尚未配置密钥，方便直接点进去配置）；其余在用服务商按原顺序。
+  // 赞助商内置中转站不在列表里预先展示，仅在添加服务商时的「供应商」下拉里提供；
+  // 套用后成为普通自定义服务商并置顶，可像其他服务商一样删除。
   const visibleProviders = providers
-    .filter(
-      (p) =>
-        (p.purpose ?? 'llm') === 'llm' && (p.sponsor || p.enabled || hasKey(p.id) || p.kind === 'custom')
-    )
+    .filter((p) => (p.purpose ?? 'llm') === 'llm' && (p.enabled || hasKey(p.id) || p.kind === 'custom'))
     .sort((a, b) => Number(!!b.sponsor) - Number(!!a.sponsor))
   // 自定义服务商的「供应商」预设下拉：赞助商内置中转站同样排第一。
   const sponsorPreset = providers.find((p) => p.sponsor)
@@ -169,7 +168,12 @@ export function ModelSettings(): React.JSX.Element {
         <span className="provider-row__main">
           <span className="provider-row__name">
             <span className="provider-row__name-text">{p.name}</span>
-            {p.sponsor && <span className="tag-sponsor">{p.sponsor.badge}</span>}
+            {p.sponsor && (
+              <span className="tag-sponsor">
+                <Star size={10} fill="currentColor" aria-hidden="true" />
+                {p.sponsor.badge}
+              </span>
+            )}
             {/* 对话模型是常态不加标签；决策模型标出用途 */}
             {isDecision && <span className="tag tag--decision">{t('models.tagDecision')}</span>}
           </span>
@@ -492,7 +496,10 @@ export function ModelSettings(): React.JSX.Element {
               <h2 className="provider-detail__name">{selectedProvider.name}</h2>
             )}
             {selectedProvider.sponsor && (
-              <span className="tag-sponsor">{selectedProvider.sponsor.badge}</span>
+              <span className="tag-sponsor">
+                <Star size={10} fill="currentColor" aria-hidden="true" />
+                {selectedProvider.sponsor.badge}
+              </span>
             )}
             {/* 用途标签：只标决策模型（与列表行一致） */}
             {selectedProvider.purpose === 'decision' && (
@@ -531,7 +538,17 @@ export function ModelSettings(): React.JSX.Element {
                     { separator: true },
                     ...presetChoices.map((p) => ({
                       value: p.id,
-                      label: p.sponsor ? `${p.name} · ${p.sponsor.badge}` : p.name,
+                      label: p.name,
+                      ...(p.sponsor
+                        ? {
+                            badge: (
+                              <span className="tag-sponsor">
+                                <Star size={10} fill="currentColor" aria-hidden="true" />
+                                {p.sponsor.badge}
+                              </span>
+                            )
+                          }
+                        : {}),
                       lead: <span className="select-dot" style={{ background: p.accent }} />
                     }))
                   ]}

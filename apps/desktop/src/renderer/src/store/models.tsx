@@ -395,17 +395,22 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
         })
       },
       applyPreset: (pid, preset) =>
-        patchProvider(pid, (p) => ({
-          ...p,
-          name: preset.name,
-          apiHost: preset.apiHost,
-          adapter: preset.adapter,
-          accent: preset.accent,
-          docUrl: preset.docUrl,
-          ...(preset.sponsor ? { sponsor: preset.sponsor } : {}),
-          // 深拷贝预置模型，避免与预置目录共享引用
-          models: preset.models.map((mm) => ({ ...mm }))
-        })),
+        patchProvider(pid, (p) => {
+          const next: Provider = {
+            ...p,
+            name: preset.name,
+            apiHost: preset.apiHost,
+            adapter: preset.adapter,
+            accent: preset.accent,
+            docUrl: preset.docUrl,
+            // 深拷贝预置模型，避免与预置目录共享引用
+            models: preset.models.map((mm) => ({ ...mm }))
+          }
+          // 换成非赞助商预置时去掉旧赞助商标记
+          if (preset.sponsor) next.sponsor = preset.sponsor
+          else delete next.sponsor
+          return next
+        }),
       addCustomProvider: (name, purpose = 'llm') => {
         const id = `custom-${Date.now()}`
         const isDecision = purpose === 'decision'
