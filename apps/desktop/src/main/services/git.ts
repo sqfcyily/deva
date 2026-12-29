@@ -5,7 +5,7 @@ import { ipcMain } from 'electron'
 import { assertAllInside, assertInside, insideRootFlags } from './fs-guard'
 import { getConfig, getDevaHome } from './config'
 import { detectShells } from './shells'
-import { loadProjectDoc, PROJECT_DOC_NAME, type ProjectDoc } from './project-doc'
+import { loadProjectDoc, PROJECT_DOC_COMPACT_MAX_BYTES, PROJECT_DOC_NAME, type ProjectDoc } from './project-doc'
 import { streamChat } from '../providers'
 
 /**
@@ -980,7 +980,7 @@ export function registerGitIpc(): void {
             model: model.model,
             // 提交信息不属于任何对话：需要会话头的网关（OpenCode Go）由 providers/opencode.ts 退回本次运行 id。
             // 每次生成现读 AGENTS.md：改了提交规范，下一次生成即生效。
-            system: commitSystemPrompt(lang, loadProjectDoc(dir)),
+            system: commitSystemPrompt(lang, loadProjectDoc(dir, PROJECT_DOC_COMPACT_MAX_BYTES)),
             messages: [{ role: 'user', content: userText }],
             // 留足余量（网关若默认开启 thinking，过小的上限会被拒或截断）；输出另经 cleanCommitMessage 清洗。
             maxTokens: 1024,

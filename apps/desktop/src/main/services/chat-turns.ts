@@ -33,7 +33,7 @@ import { skillInvocationText } from './skill-invoke'
 import type { MemoryAccess, MemoryScope } from './memory'
 import { memoryPromptSection } from './memory-prompt'
 import { tidyPendingMemories } from './memory-tidy'
-import { loadProjectDoc, projectDocPromptSection } from './project-doc'
+import { loadProjectDoc, PROJECT_DOC_COMPACT_MAX_BYTES, projectDocPromptSection } from './project-doc'
 import { DEFAULT_PERSONA_ID, getPersona, resolvePersonaId } from './personas'
 import {
   resolveDefaultEffort,
@@ -626,7 +626,7 @@ export async function runTurn(
     // 成员负责子文件夹时，项目根目录（主对话工作目录）的 AGENTS.md 也一并读入，近者在后。
     const projectDoc = [
       ...(isMember && mainRoot && !sameRoot(mainRoot, effectiveRoot)
-        ? projectDocPromptSection(loadProjectDoc(mainRoot))
+        ? projectDocPromptSection(loadProjectDoc(mainRoot, PROJECT_DOC_COMPACT_MAX_BYTES))
         : []),
       ...projectDocPromptSection(loadProjectDoc(effectiveRoot))
     ]
