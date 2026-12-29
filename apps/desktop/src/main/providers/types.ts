@@ -30,7 +30,7 @@ export interface TextPart {
  * 随消息下发的清单种类。guide：按需加载工具的完整用法（tool_search 等给出，见 tool-search.ts）；
  * members：本对话的项目成员名单（见 listing.ts memberListingPart）。
  */
-export type ListingKind = 'skills' | 'memory' | 'guide' | 'members'
+export type ListingKind = 'skills' | 'memory' | 'guide' | 'members' | 'assoc'
 /** 清单块的结构化记录：本块告知（新增或更新）的条目及其内容摘要、本块告知移除的条目。 */
 export interface ListingRecord {
   kind: ListingKind

@@ -27,6 +27,49 @@ const deferred = new Map<string, DeferredTool>()
 
 const LOOKUP_HINT = '调用前先用 tool_search 查看用法。'
 
+/**
+ * 每个工具定义占多少字符（键 = 工具名）。给「上下文分项」用：
+ * 总数已经由 `lastPromptParts.tools` 给出，这里给的是**分项**，让界面能列出「哪个工具吃掉多少」。
+ * 按**整份 spec** 量（含任何网关会看到的字段），更贴近真实请求体。
+ */
+export function toolSpecCharsOf(tools: ToolSpec[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const t of tools) {
+    try {
+      out[t.name] = JSON.stringify(t).length
+    } catch {
+      // 循环引用之类的极端情况：给 0 而不是让整轮报错。
+      out[t.name] = 0
+    }
+  }
+  return out
+}
+
+/**
+ * 每个工具 spec 的**原文**（键 = 工具名，值 = JSON.stringify(spec)，缩进 2 便于阅读）。
+ *
+ * 与 `toolSpecCharsOf` 同一次遍历的产物，分成两个函数是为了让「只要数字」的地方不必把整份工具表正文搬进内存。
+ * 界面「内容明细」点开某个工具时要显示它到底长什么样，只有字符数是画不出来的。
+ * 原文会随会话落盘，故截断到 `MAX_SPEC_TEXT`：单个工具的 spec 正常在 700~2500 字符，
+ * 上限 8000 足够容纳最长的 MCP 工具，又能挡住异常巨大的 schema（防止会话 JSON 爆掉）。
+ */
+const MAX_SPEC_TEXT = 8000
+
+export function toolSpecTextOf(tools: ToolSpec[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const t of tools) {
+    try {
+      const text = JSON.stringify(t, null, 2)
+      out[t.name] =
+        text.length > MAX_SPEC_TEXT ? `${text.slice(0, MAX_SPEC_TEXT)}\n…（已截断，原文 ${text.length} 字符）` : text
+    } catch {
+      // 循环引用：给一句说明而不是让整轮报错，也不编假内容。
+      out[t.name] = '(无法序列化：spec 里有循环引用)'
+    }
+  }
+  return out
+}
+
 /** 参数骨架：去掉各层说明文字，只留结构。properties 下的键是参数名（可能就叫 description），原样保留。 */
 function skeleton(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(skeleton)

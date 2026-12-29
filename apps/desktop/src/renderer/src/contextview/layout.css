@@ -1,0 +1,183 @@
+/**
+ * 上下文透视面板的**外层布局**（卡片网格）—— 派生自 bowenliang123/dsh-context（Apache-2.0）
+ * 的 `styles/base.css` 里 `.lc-root` / `.lc-cols` / `.lc-card` / `.lc-card-title` / `.lc-col` 那一组规则。
+ *
+ * 改了四处，其余照抄：
+ *  1. `--dsw-alias-bg-layer-1` → `--bg-elevated`、`--dsw-alias-border-l2` → `--border`、
+ *     `--dsw-alias-label-secondary` → `--fg-muted`（Deva 没有那套别名变量）；
+ *  2. 类名前缀 `lc-` → `cv-`（Deva 的上下文面板统一用 `cv-`）；
+ *  3. **容器不是整页，是顶部栏弹出来的 820px 弹层**，所以不设 `height:100%` / `overflow-y:auto`
+ *     （滚动由外层 `.cf-contextbtn__panel` 负责），也不引 `container-type`（用 flex-basis 换行，
+ *     对固定宽度容器更省心）；
+ *  4. 卡片的 padding 取 12px（DSH 整页用 7px，是因为它同时铺给侧栏，弹层里 7px 太挤）。
+ *
+ * ⚠ 这张卡片的样式只包「壳」，内部各块（堆叠条 / 环图 / 时间线 / 事件表 …）的样式仍在
+ * contextview.css / timeline.css / timing.css / activity.css / browser.css 里，没有改动。
+ */
+
+/* 画布：DSH 的整页底色。弹层里只当「卡片之间的背景」用，深一点才衬得卡片浮起来。 */
+.cv-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--fg);
+  font-size: 13px;
+}
+
+/* 一行卡片。宽度不够就换行：每张卡的 flex-basis 给 min(300px, 100%)，
+   820px 弹层下两列并排（各约 400px）；缩到 620px 以下自动降成一列。 */
+.cv-cols {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+/* 单卡占满整行（上下文统计这类内容少的）。 */
+.cv-cols--wide > .cv-card {
+  flex: 1 1 100%;
+}
+/* 多卡等宽并排。 */
+.cv-cols > .cv-card {
+  flex: 1 1 min(300px, 100%);
+  min-width: 0;
+}
+/* 主区（左列两卡 + 右列浏览器）：basis 稍大，保证 820px 下两列都够宽画图。 */
+.cv-cols--main > .cv-col {
+  flex: 1 1 min(320px, 100%);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* ⚠ 旧的 `.cv-col--browser > .cv-card { flex: 1 1 auto }` 已删除（2026-12-16）：
+   它是「浏览器吃点剩余高度」的老写法，但选择器不带容器限定、命中列内**所有**卡，
+   在新的瀑布布局里会把左列三张（Token 统计 / 当前上下文 / 浏览器）一起拉高，
+   Token 统计底下又会撑出空白 —— 正是这次要消灭的东西。
+   现在只有 `.cv-flow > .cv-col--browser > .cv-card` 那一条（见下），
+   作用范围收窄到瀑布容器的浏览器列。 */
+
+/* ── 两列瀑布（2026-12-16）：把「Token 统计 / 耗时统计 / 当前上下文 / 时间线 / 浏览器」
+ *    五张卡按列摆放，**每张卡按自己的内容取高，不拉满列高**。
+ *
+ * 为什么必须有这一组：原来是两个独立的 flex 行，行内 `.cv-cols` 设了
+ * `align-items: stretch` —— 而那里 flex 的直接子项是**卡片**，所以一行里最矮的那张
+ * （Token 统计 145px）会被拉满到与最高的（耗时统计 500px）齐高，卡底下那 350px 不是留白，
+ * 是卡片被拉高、内容堆在顶部。用户看到的就是「板块还是很长、下面空一大片」。
+ *
+ * 关键区别：这里的 flex 直接子项是**列（`.cv-col`）而不是卡片**。所以下面写
+ * `align-items: stretch` 只会把两列拉成等高，**卡片本身完全不受影响**（它们在自己的列里
+ * 按内容取高）；只有列尾的浏览器因为 `flex: 1 1 auto` 才吃掉剩余高度，让两列尾部齐平。
+ * 这正是治好「Token 统计被拉高」的那一点。
+ *
+ * 不用 CSS `columns` 多列：它按高度自动填列，而这里要的是「哪张卡放哪列」的确定顺序
+ * （浏览器必须在左列末尾、耗时要和它的明细表待在一起）。
+ * 列宽与换行沿用 `.cv-cols` 那一套响应式：`min(320px, 100%)`，窄了自动堆成一列。 */
+.cv-flow {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  /* 列等高（不拉卡片，见上）。 */
+  align-items: stretch;
+}
+.cv-flow > .cv-col {
+  flex: 1 1 min(320px, 100%);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 卡在列里按内容取高（column 方向下 align-items 管的是宽度，高度由 flex 决定；
+     这里是显式表明「不缩不涨」的默认，改 flex 属性只给浏览器那一张）。 */
+  align-items: stretch;
+}
+/* 列内只有浏览器允许吃满列尾的剩余高度（见上）。 */
+.cv-flow > .cv-col--browser > .cv-card {
+  flex: 1 1 auto;
+}
+/* 窄屏（< 约 420px，由 flex-basis 的 min(320px) 触发）：堆成一列。
+   一列时那份「吃满剩余高度」就没意义了（下面还有别的行），收回到内容高。 */
+@media (max-width: 620px) {
+  .cv-flow > .cv-col--browser > .cv-card {
+    flex: 0 1 auto;
+  }
+}
+
+/* 一张卡：DSH 的 .lc-card。 */
+.cv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+/* 卡内再嵌套的卡（目前没有，留一条给将来的二级分组）：换底色，不重复描边。 */
+.cv-card .cv-card {
+  background: var(--bg-inset);
+  border-color: var(--border-strong);
+}
+
+/* 卡片标题行：图标 + 名称 + 右侧小字 / 控件（DSH 的 .lc-card-title）。
+   各组件自己的 head（.cv-tl-head / .cv-tm-head / .cv-evt-head …）追加这个类即可复用，
+   不必再各自定义一套 title/sub 样式。 */
+.cv-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--fg);
+}
+.cv-card-title:not(:has(.cv-card-sub)) {
+  flex-wrap: nowrap;
+}
+.cv-card-title-text {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+/* 标题右侧那句小字：单行省略，避免长统计串把标题挤歪。 */
+.cv-card-sub {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* 标题右侧的控件（时间线的粒度切换等）推到最右。 */
+.cv-card-title > :has(> .cv-tl-tools),
+.cv-card-title > .cv-tl-tools {
+  margin-left: auto;
+}
+
+/* 标题右侧的「比率」小字（DSH 的 .lc-card-rate）：缓存命中率等。推到最右。 */
+.cv-card-rate {
+  flex: none;
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+  color: var(--fg-muted);
+}
+
+/* 脚注（DSH 的 .lc-foot）。 */
+.cv-foot {
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+  margin-top: 2px;
+}

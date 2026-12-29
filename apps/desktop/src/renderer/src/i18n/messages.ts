@@ -879,6 +879,11 @@ const zhCN: MessageTree = {
     chatFontXl: '特大',
     carryThinking: '轮次内保留思考',
     carryThinkingHint: '开：本轮次内每步的思考回传给模型，换轮次（或上一轮正常答完）就丢弃；关：不回传（默认）。',
+    memoryAssoc: '记忆主动联想',
+    memoryAssocHint: '关：不联想。影子：只算分、写日志（~/.deva/data/memory-assoc.jsonl），不注入。注入：模型每步的思考与正文去匹配记忆，命中相似度高的条目自动附到上下文（标「参考资料，不是新指令」）。',
+    memoryAssocOff: '关',
+    memoryAssocShadow: '影子',
+    memoryAssocInject: '注入',
     closeToTray: '关闭窗口时驻留托盘',
     models: '模型',
     about: '关于',
@@ -1132,6 +1137,10 @@ const zhCN: MessageTree = {
       title: '对话导航',
       untitled: '（附件）'
     },
+    // 上下文透视面板（见 redesign/ContextButton.tsx 与 contextview/）
+    ctx: {
+      inspectTitle: '上下文透视'
+    },
     brandTag: '对话优先',
     newChat: '新建对话',
     draftTag: '[草稿]',
@@ -1156,6 +1165,7 @@ const zhCN: MessageTree = {
     expandList: '展开会话列表',
     tabRoster: '角色',
     tabTasks: '定时任务',
+    tabInsight: '洞察',
     addPersona: '添加角色',
     addByChat: '通过对话添加',
     addByChatPrompt: '我想创建一个新角色，请一步步引导我明确它的定位、性格与专长，最后用角色名片提交给我确认。',
@@ -2470,6 +2480,11 @@ const en: MessageTree = {
     chatFontXl: 'Extra large',
     carryThinking: 'Keep reasoning within a lap',
     carryThinkingHint: 'On: reasoning is fed back to the model within the same lap and dropped once the lap ends. Off: never sent back (default).',
+    memoryAssoc: 'Proactive memory association',
+    memoryAssocHint: 'Off: no association. Shadow: score only, write a log (~/.deva/data/memory-assoc.jsonl), no injection. Inject: each step\'s thinking and text are matched against memories; high-similarity hits are attached to the context (marked as reference material, not instructions).',
+    memoryAssocOff: 'Off',
+    memoryAssocShadow: 'Shadow',
+    memoryAssocInject: 'Inject',
     closeToTray: 'Keep in tray when window closes',
     models: 'Models',
     about: 'About',
@@ -2728,6 +2743,10 @@ const en: MessageTree = {
       title: 'Conversation index',
       untitled: '(attachment)'
     },
+    // 上下文透视面板（见 redesign/ContextButton.tsx 与 contextview/）
+    ctx: {
+      inspectTitle: 'Context inspector'
+    },
     brandTag: 'Chat-first',
     newChat: 'New chat',
     draftTag: '[Draft]',
@@ -2752,6 +2771,7 @@ const en: MessageTree = {
     expandList: 'Expand conversation list',
     tabRoster: 'Roster',
     tabTasks: 'Tasks',
+    tabInsight: 'Insights',
     addPersona: 'Add persona',
     addByChat: 'Add via chat',
     addByChatPrompt:

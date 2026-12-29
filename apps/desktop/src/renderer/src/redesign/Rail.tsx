@@ -3,6 +3,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ChartColumn,
   AlarmClock,
   Archive,
   ArchiveRestore,
@@ -69,8 +70,8 @@ function reorderIds(
   return without
 }
 
-/** 图标栏的 tab：对话 / 角色 / 定时任务 / 机器人。 */
-export type RailTab = 'chats' | 'roster' | 'tasks' | 'bots'
+/** 图标栏的 tab：对话 / 角色 / 定时任务 / 机器人 / 洞察。 */
+export type RailTab = 'chats' | 'roster' | 'tasks' | 'bots' | 'insight'
 
 /* ============================ 最左：图标导航栏（微信式） ============================ */
 /**
@@ -148,6 +149,15 @@ export function IconRail({
         onClick={() => onTab('tasks')}
       >
         <AlarmClock size={20} />
+      </button>
+      <button
+        className={`cf-navbtn${tab === 'insight' ? ' is-active' : ''}`}
+        title={t('cf.tabInsight')}
+        aria-label={t('cf.tabInsight')}
+        aria-current={tab === 'insight'}
+        onClick={() => onTab('insight')}
+      >
+        <ChartColumn size={20} />
       </button>
       <div className="cf-spacer" />
       <button
