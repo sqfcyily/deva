@@ -1,0 +1,60 @@
+/* 对话搜索命中片段与会话纲要弹框（见 session-outline.tsx）。 */
+
+/* 命中片段：下行开头的小标签（纲要 / 内容 / 工具），其后是命中处原文，过长省略。 */
+.cf-thread__hittag {
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  color: var(--fg-muted);
+}
+.cf-thread__hittag.is-outline {
+  color: var(--accent);
+}
+/* 搜索结果里已归档的对话：标题旁的小标签。 */
+.cf-thread__archtag {
+  flex: none;
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg-hover);
+  color: var(--fg-subtle);
+}
+
+.cf-outline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.cf-outline__headline {
+  font-weight: 600;
+  color: var(--fg);
+}
+.cf-outline__summary {
+  margin: 0;
+  line-height: 1.6;
+}
+.cf-outline__list {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.6;
+}
+.cf-outline__keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cf-outline__keyword {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--fg-subtle);
+}
+.cf-outline__note {
+  font-size: 11px;
+  color: var(--fg-subtle);
+}

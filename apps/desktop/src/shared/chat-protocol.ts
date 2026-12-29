@@ -259,6 +259,48 @@ export interface ChatSetArchivedRequest {
   archived: boolean
 }
 
+/** 搜索对话的一条命中（chat:search-sessions）。source：命中在标题 / 纲要 / 对话正文 / 工具调用（命令、路径、网址）。 */
+export interface SessionSearchHit {
+  score: number
+  source: 'title' | 'outline' | 'content' | 'tool'
+  /** 命中处前后的一小段原文；标题命中且没有纲要时为空串。 */
+  snippet: string
+}
+
+/** 搜索对话的结果：会话 id → 命中。没命中的会话不出现。 */
+export interface SessionSearchResult {
+  query: string
+  results: Record<string, SessionSearchHit>
+}
+
+/** 会话纲要（chat:organize-session 生成）：归档或做完时整理，供列表搜索命中。 */
+export interface SessionOutline {
+  /** 一句话标题。 */
+  headline: string
+  /** 背景、做法与结果。 */
+  summary: string
+  /** 主要做的事情与结论。 */
+  highlights: string[]
+  /** 便于搜索命中的关键词。 */
+  keywords: string[]
+  updatedAt: number
+  /** 整理时对话的 updatedAt：对话之后又有新内容，再整理才会重新生成。 */
+  sessionUpdatedAt: number
+  /** llm = 模型整理；extractive = 没有可用模型或模型失败时从对话里直接提取。 */
+  source: 'llm' | 'extractive'
+}
+
+/** 整理会话纲要。force：即使已有最新的纲要也重新整理。 */
+export interface ChatOrganizeSessionRequest {
+  sessionId: string
+  force?: boolean
+}
+
+/** 整理结果；失败带稳定错误码（渲染层本地化）：not-found = 找不到对话，busy = 对话进行中。 */
+export type ChatOrganizeSessionResult =
+  | { ok: true; outline: SessionOutline }
+  | { ok: false; code: 'not-found' | 'busy' }
+
 /**
  * 手机等别的设备对对话做的改动，主进程转给渲染层同步（chat:remote-change）：
  * read = 已在别处看过（清掉未读红点）；deleted / archived = 已删除 / 归档（正开着就离开）；

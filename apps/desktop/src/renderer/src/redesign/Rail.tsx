@@ -14,6 +14,7 @@ import {
   FolderMinus,
   Globe,
   Check,
+  FileText,
   ListChecks,
   ListFilter,
   MessageCircle,
@@ -21,6 +22,7 @@ import {
   Plus,
   Search,
   Smartphone,
+  Sparkles,
   Trash2,
   Users,
   X
@@ -50,6 +52,8 @@ import { type CtxEntry, ContextMenu } from './ContextMenu'
 import { ThreadSelectBar, useThreadBatch, useThreadSelect } from './ThreadSelect'
 import { memberPersona } from './MemberBar'
 import { useDraftPreview } from './Composer'
+import { SearchHitLine, useSessionSearch } from './session-outline'
+import type { SessionSearchHit } from '../../../preload'
 
 /**
  * 花名册手动排序不再按名称（角色可改名 → 名称排序会跳位）：改由用户拖拽 / 置顶决定，顺序以 id 列表
@@ -221,6 +225,8 @@ export function Rail({
   onAddPersonaByChat,
   onNewChatFromThread,
   onRenameThread,
+  onOrganizeThread,
+  onViewOutlineThread,
   onArchiveThread,
   onUnarchiveThread,
   onDeleteThread,
@@ -249,6 +255,9 @@ export function Rail({
   onNewChatFromThread: (id: string) => void
   /** 重命名对话（弹框输入新标题）；title 为当前标题。 */
   onRenameThread: (id: string, title: string) => void
+  /** 整理对话纲要 / 查看已整理的纲要（见 session-outline.tsx）。 */
+  onOrganizeThread: (id: string, title: string) => void
+  onViewOutlineThread: (id: string, title: string) => void
   /** 归档（从列表移走，提示条可撤销）/ 移回对话列表。 */
   onArchiveThread: (id: string, title: string) => void
   onUnarchiveThread: (id: string) => void
@@ -280,7 +289,8 @@ export function Rail({
   // 浮出列表收回、从列表新建对话时一并清空。
   const [filters, setFilters] = useState<ConvFilter[]>(railSearchMemo.filters)
   const [filterOpen, setFilterOpen] = useState(false)
-  // 已归档对话：从「新建对话」浮层底部进入，在列表这一栏里列出，顶部「←」返回。已归档的不进列表、搜索与筛选。
+  // 已归档对话：从「新建对话」浮层底部进入，在列表这一栏里列出，顶部「←」返回。已归档的不进列表与筛选；
+  // 搜索时一并列出（标「已归档」），归档了的旧对话也能搜回来。
   const [archiveView, setArchiveView] = useState(false)
   // 各对话在内置浏览器里开着几个网页（对话行上打地球徽标）；整栏订阅一次，不让每行各自监听
   const browserState = useBrowserState()
@@ -432,21 +442,26 @@ export function Rail({
   ].filter(Boolean)
   // 归一化后的检索词（去空白 + 小写）；空则视为不过滤。
   const q = query.trim().toLowerCase()
-  // 消息列表按最近更新降序，先按筛选条件，再按检索词过滤（标题 + 所属角色名 + 挂载的文件夹名，均大小写不敏感）。
+  // 全文搜索（主进程）：标题、角色名、文件夹名之外，还搜纲要、对话正文与工具调用线索。
+  const hits = useSessionSearch(q, tab === 'chats')
+  // 消息列表按最近更新降序，先按筛选条件，再按检索词过滤。本地先按标题 + 所属角色名 + 挂载的文件夹名过滤
+  // （输入即出，不等主进程），全文搜索的结果回来后补上按内容命中的，并按命中处排序：标题 > 纲要 > 内容 > 工具。
   const ordered = useMemo(() => {
-    const sorted = [...liveSessions]
+    const sorted = [...(q ? sessions : liveSessions)]
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .filter((s) => passRoles(s, roleIds) && passFolders(s, folderKeys))
     if (!q) return sorted
-    return sorted.filter((s) => {
+    const local = (s: SessionMeta): boolean => {
       const owner = personas.find((p) => p.id === s.personaId)
       return (
         s.title.toLowerCase().includes(q) ||
         (owner ? owner.name.toLowerCase().includes(q) : false) ||
         (s.focusRoot ? basename(s.focusRoot).toLowerCase().includes(q) : false)
       )
-    })
-  }, [liveSessions, personas, q, roleIds, folderKeys])
+    }
+    const score = (s: SessionMeta): number => hits[s.id]?.score ?? 100
+    return sorted.filter((s) => !!hits[s.id] || local(s)).sort((a, b) => score(b) - score(a))
+  }, [sessions, liveSessions, personas, q, roleIds, folderKeys, hits])
   // 角色列表按检索词过滤（角色名 + 简介，均大小写不敏感）；空词返回全部。
   const shownPersonas = useMemo(() => {
     if (!q) return personas
@@ -472,6 +487,17 @@ export function Rail({
     icon: <ListChecks size={14} />,
     onClick: () => select.start(id)
   })
+  // 行菜单里的「查看纲要」「整理纲要」（对话列表与已归档对话都有）。进行中的对话不能整理（记录还在变）。
+  const outlineItems = (id: string, title: string): CtxEntry[] => [
+    { label: t('cf.viewOutline'), icon: <FileText size={14} />, onClick: () => onViewOutlineThread(id, title) },
+    {
+      label: t('cf.organizeOutline'),
+      icon: <Sparkles size={14} />,
+      disabled: sessionStates[id]?.streaming === true,
+      title: sessionStates[id]?.streaming ? t('cf.outlineBusy') : undefined,
+      onClick: () => onOrganizeThread(id, title)
+    }
+  ]
   // 多选时的右键菜单：与底部操作条同样的几项，带上选中的数量。
   const withCount = (label: string): string =>
     locale === 'en' ? `${label} (${batch.count})` : `${label}（${batch.count}）`
@@ -540,6 +566,8 @@ export function Rail({
       browserPages={browserPages[s.id] ?? 0}
       tasks={tasksBySession[s.id] ?? []}
       active={s.id === currentSessionId}
+      searchHit={q && !archiveView ? hits[s.id] : undefined}
+      archivedTag={!archiveView && !!s.archived}
       picked={select.active ? select.selected.has(s.id) : undefined}
       // 多选时点对话行是勾选 / 取消，不打开对话；右键出批量操作的菜单——右键的那条还没勾上就先勾上（同文件管理器）。
       onClick={() => (select.active ? select.toggle(s.id) : onOpenThread(s.id))}
@@ -781,6 +809,7 @@ export function Rail({
               ? selectMenuItems()
               : menu.kind === 'thread' && menu.archived
               ? [
+                  ...outlineItems(menu.id, menu.title),
                   multiSelectItem(menu.id),
                   {
                     label: t('cf.unarchive'),
@@ -806,6 +835,7 @@ export function Rail({
                     icon: <Pencil size={14} />,
                     onClick: () => onRenameThread(menu.id, menu.title)
                   },
+                  ...outlineItems(menu.id, menu.title),
                   multiSelectItem(menu.id),
                   {
                     label: t('cf.archive'),
@@ -1090,12 +1120,18 @@ function ThreadRow({
   browserPages,
   tasks,
   active,
+  searchHit,
+  archivedTag,
   picked,
   onClick,
   onContext
 }: {
   /** 多选时这一行是否勾上；不在多选状态为 undefined（不画勾选框）。 */
   picked?: boolean
+  /** 搜索时的命中：有片段就在下行显示命中处原文。 */
+  searchHit?: SessionSearchHit
+  /** 在对话列表里列出的已归档对话（只在搜索结果里出现）：标题旁标「已归档」。 */
+  archivedTag: boolean
   session: SessionMeta
   owner?: Persona
   /** 成员的显示身份（未移除的，按加入先后）：有成员时头像换成群组头像（GroupFace）。 */
@@ -1161,12 +1197,15 @@ function ThreadRow({
         {/* 上：对话标题与时间（主视觉，醒目显示对话内容）；下：角色名，挂了文件夹则换成文件夹名（悬停看完整路径，角色看头像）。 */}
         <div className="cf-thread__top">
           <span className="cf-thread__title">{session.title || t('chat.untitled')}</span>
+          {archivedTag && <span className="cf-thread__archtag">{t('cf.archivedTag')}</span>}
           <span className="cf-thread__time">{rel(session.updatedAt)}</span>
         </div>
         {/* 下行：左边是角色名 / 文件夹名 / 草稿，右边是状态图标，与上方时间右缘对齐（右侧一列：上时间、下状态）。 */}
         <div className="cf-thread__sub">
           {/* 这个会话里有没发出的内容（且不是正在看的会话）：下行换成红色「[草稿]」+ 内容开头，提醒切回去接着写。 */}
-          {draft && !active ? (
+          {searchHit?.snippet ? (
+            <SearchHitLine hit={searchHit} />
+          ) : draft && !active ? (
             <div className="cf-thread__owner">
               <span className="cf-thread__draft">{t('cf.draftTag')}</span>
               {draft}

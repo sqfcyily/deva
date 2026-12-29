@@ -19,6 +19,7 @@ import {
   Puzzle,
   RotateCcw,
   Shrink,
+  Sparkles,
   Square,
   X
 } from 'lucide-react'
@@ -293,6 +294,7 @@ export const Composer = memo(function Composer({
   showJump,
   onJump,
   onRewind,
+  onOutline,
   prefill,
   onPrefillConsumed
 }: {
@@ -312,6 +314,8 @@ export const Composer = memo(function Composer({
   onJump: () => void
   /** 打开检查点回滚面板（/rewind、双击 Esc）；返回 false 表示此刻不可用（未打开）。 */
   onRewind: () => boolean
+  /** 整理本对话的纲要（/outline）。 */
+  onOutline: () => void
   prefill: ComposerPrefill | null
   onPrefillConsumed: () => void
 }): React.JSX.Element {
@@ -374,12 +378,13 @@ export const Composer = memo(function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill?.nonce])
 
-  // 指令表：渲染层自有的 /compact、/rewind 置顶，其后是本角色可用的技能（停用或不对本角色开放的主进程也不认）。
+  // 指令表：渲染层自有的 /compact、/rewind、/outline 置顶，其后是本角色可用的技能（停用或不对本角色开放的主进程也不认）。
   // 同名技能会被自有指令遮蔽（渲染层先拦截），按小写名去重、保留先者，不给出点了没反应的候选。
   const slashCommands = useMemo<SlashCommand[]>(() => {
     const out: SlashCommand[] = [
       { name: 'compact', desc: t('cf.slash.compact'), kind: 'command' },
-      { name: 'rewind', desc: t('cf.slash.rewind'), kind: 'command' }
+      { name: 'rewind', desc: t('cf.slash.rewind'), kind: 'command' },
+      { name: 'outline', desc: t('cf.slash.outline'), kind: 'command' }
     ]
     const seen = new Set(out.map((c) => c.name.toLowerCase()))
     for (const s of skills) {
@@ -614,8 +619,8 @@ export const Composer = memo(function Composer({
     const text = composer.getText()
     const q = quote
     const atts = sendable()
-    // /compact、/rewind 是本地指令，回合进行中用不了，也不该当成消息插进去。
-    if ((!text.trim() && !q && !atts.length) || (!q && !atts.length && /^\/(compact|rewind)$/i.test(text.trim())))
+    // /compact、/rewind、/outline 是本地指令，回合进行中用不了，也不该当成消息插进去。
+    if ((!text.trim() && !q && !atts.length) || (!q && !atts.length && /^\/(compact|rewind|outline)$/i.test(text.trim())))
       return
     const full = withQuote(q, text)
     const sid = sessionId
@@ -641,6 +646,12 @@ export const Composer = memo(function Composer({
     // /rewind 纯渲染层指令：打开回滚面板、不发消息；此刻不可用则原样留在输入框。
     if (text.trim().toLowerCase() === '/rewind' && atts.length === 0) {
       if (onRewind()) composer.setText('')
+      return
+    }
+    // /outline 纯渲染层指令：整理本对话的纲要，不发消息。
+    if (text.trim().toLowerCase() === '/outline' && atts.length === 0) {
+      composer.setText('')
+      onOutline()
       return
     }
     const prevPending = pending
@@ -718,7 +729,7 @@ export const Composer = memo(function Composer({
   const noAtts = supported.length === 0
   const isToken = (name: string, whole: string): boolean => {
     const n = name.toLowerCase()
-    if ((n === 'compact' || n === 'rewind') && noAtts && whole.toLowerCase() === `/${n}`) return true
+    if ((n === 'compact' || n === 'rewind' || n === 'outline') && noAtts && whole.toLowerCase() === `/${n}`) return true
     return skills.some((s) => s.enabled && (s.name.toLowerCase() === n || s.id.toLowerCase() === n))
   }
   // 正文里会做成成员标签的 `@名字`：本对话成员、可 @ 的角色，以及「新建成员」的标记（几种写法都认，同主进程
@@ -845,6 +856,8 @@ export const Composer = memo(function Composer({
                       <Puzzle size={14} />
                     ) : c.name === 'rewind' ? (
                       <RotateCcw size={14} />
+                    ) : c.name === 'outline' ? (
+                      <Sparkles size={14} />
                     ) : (
                       <Shrink size={14} />
                     )}

@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'fs'
 import { join } from 'path'
@@ -495,6 +496,34 @@ export function listSessions(): ChatSessionMeta[] {
 /** 取某对话全量（id 全局唯一）。 */
 export function getSession(id: string): StoredSession | undefined {
   return loadSessionFile(id)
+}
+
+/** 对话文件的修改时间与大小（全文搜索据此判断索引要不要重建）；文件不存在返回 null。 */
+export function sessionFileStamp(id: string): { mtimeMs: number; size: number } | null {
+  try {
+    const st = statSync(fileForId(id))
+    return { mtimeMs: st.mtimeMs, size: st.size }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 供全文搜索与整理纲要读取某对话的完整记录。已在内存里的直接用；不在的从磁盘读（拼回拆分存盘的较早记录），
+ * **不放进 sessionCache**——搜索要扫全部对话，全放进缓存会把所有历史常驻内存。媒体引用不还原（只看文字）。
+ */
+export function readSessionForIndex(id: string): StoredSession | null {
+  const cached = sessionCache.get(id)
+  if (cached) return cached
+  try {
+    const s = JSON.parse(readFileSync(fileForId(id), 'utf8')) as StoredSession
+    if (!s || typeof s.id !== 'string' || !Array.isArray(s.messages)) return null
+    const older = s.compacted ? readCompacted(s.compacted) : null
+    if (older) s.messages = [...older, ...s.messages]
+    return s
+  } catch {
+    return null
+  }
 }
 
 /**
