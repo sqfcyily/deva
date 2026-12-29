@@ -44,6 +44,7 @@ import {
 import {
   findTaskBySession
 } from './tasks'
+import { unfinishedSubagents } from './subagent-store'
 import type { TaskRecord } from './tasks-types'
 import {
   handoffTool
@@ -1077,6 +1078,26 @@ async function startTurn(
   // 还没投递的后台任务通知（用户亲手停止的子智能体，或上一轮被中止后留下的）：同样是正文之前的独立 text 块。
   const bgNote = takeNotices(sessionId)
   if (bgNote) parts.push({ type: 'text', text: bgNote })
+  // 上次没收尾的子智能体：应用被杀 / 崩溃 / 断电时它来不及标 done = true，消息仍留在盘上。
+  // 这里扫本会话的 _index.json（只读索引、不解析记录文件），把能续的 ID 交给模型——它不知道就没法续。
+  // 同一条在一次进程运行里只提醒一次（见 unfinishedSubagents）。同样是正文之前的独立 text 块，用户看不到。
+  const unfinished = unfinishedSubagents(sessionId)
+  if (unfinished.length) {
+    parts.push({
+      type: 'text',
+      text: [
+        '<未完成子智能体通知>',
+        '以下子智能体上次没有跑完（应用被关闭 / 崩溃 / 断电），它们已保存的消息仍在磁盘上：',
+        ...unfinished.map(
+          (m) =>
+            `- 子智能体 ${m.id}（${m.agent}${m.description ? `，任务：${m.description}` : ''}）` +
+            `已保存 ${typeof m.messages === 'number' ? `${m.messages} 条` : '若干'}消息`
+        ),
+        '需要它的结果时，用 send_to_subagent 给对应 ID 发一条消息，它会在保留上下文的基础上接着做；不需要就忽略这条提示。',
+        '</未完成子智能体通知>'
+      ].join('\n')
+    })
+  }
   // 用户 @ 了角色或成员（主对话的交互轮）：还不是成员的角色加入名单，并请主智能体把这条消息交给它们。
   const mentionNote = !session.parentId && trigger !== 'schedule' ? handleMentions(session, text) : null
   if (mentionNote) parts.push(mentionNote)

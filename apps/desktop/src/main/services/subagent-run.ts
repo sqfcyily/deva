@@ -204,9 +204,18 @@ function prepareContinueSubagent(
 }
 
 /**
+ * 子智能体逐步落盘的节流间隔：一步一动就写盘太频繁，约 800ms 最多写一次；收尾那一次不节流。
+ */
+const STEP_SAVE_INTERVAL_MS = 800
+
+/**
  * 在子智能体记录自己的历史上跑一次 runAgentLoop（新派出与续聊共用），把结果映射成交回父轮的结论。
  * 派生本身不设闸——子智能体的每一次嵌套工具调用仍在其 runAgentLoop 内照常过同一道闸门（无后门）。
  * 递归深度上限 1：子轮 allowSubagents=false，杜绝子派生子。结束后（含中止 / 出错）落盘并解除忙状态。
+ * **逐步落盘**：原来只在 finally 写一次，子智能体一轮跑几分钟，中途应用被杀 / 崩溃 / 断电就整段消息全丢。
+ * 现在开跑先落一次盘并标 done = false（立刻进 _index.json），之后每落一步按 800ms 节流写一次，
+ * 收尾（finally）不节流地写并标 done = true；进程被杀来不及写收尾那一笔，盘上即 done === false，
+ * 下一轮会提醒模型可以用 send_to_subagent 续上（见 unfinishedSubagents）。
  * bg：后台运行——用它自己的取消控制器（不随本轮中止），事件以空 turnId 发出并盖 bg 戳。
  */
 async function runSubagentLoop(
@@ -218,6 +227,19 @@ async function runSubagentLoop(
   const { turnId, sessionId, personaId, model, effort, ctx, controller, maxSteps, depth, interactive } = run.args
   const args = run.args
   const label = rec.agent
+  // 开跑即落盘：新派（prepareNewSubagent 造好记录、此前从未写盘）与续聊都在这里把记录写进索引，
+  // 这样它在 _index.json 里立刻可见；此刻 done = false，中途被杀就靠它被认出「没跑完」。
+  // 续聊一个早就 done 的旧记录时同样重置成 false——这一次续聊也一样可能断在半路。
+  rec.done = false
+  saveSubagent(rec)
+  let lastSaveAt = Date.now()
+  // 每一步（助手消息 / 工具结果落地）调一次，按 800ms 节流；节流时静默跳过，收尾那次仍会写。
+  const saveStep = (): void => {
+    const now = Date.now()
+    if (now - lastSaveAt < STEP_SAVE_INTERVAL_MS) return
+    lastSaveAt = now
+    saveSubagent(rec)
+  }
   try {
     const sub = await runAgentLoop({
       turnId: bg ? '' : turnId,
@@ -245,7 +267,10 @@ async function runSubagentLoop(
       parentToolId: tc.id,
       background: !!bg,
       // 子轮写入归到本次调用的 id（见 agent-loop.ts runGatedTool 的 owner），随父轮一起回滚。
-      recorder: args.recorder
+      recorder: args.recorder,
+      // 逐步落盘：每落一步（助手消息 / 工具结果）按 800ms 节流写一次，长轮次中途被杀 / 崩溃时
+      // 已完成的步骤仍在磁盘上，可续上（同主轮 chat-turns.ts 的 onStep）。
+      onStep: saveStep
     })
     const aborted = sub.stopReason === 'aborted'
     const degenerate = sub.stopReason === 'degenerate'
@@ -271,6 +296,9 @@ async function runSubagentLoop(
     }
   } finally {
     closeDanglingTail(rec.messages)
+    // 收尾这一次**不节流**：结论已经交回父轮（含被中止 / 出错，都算这一次跑完了），标 done = true。
+    // 进程被杀 / 崩溃 / 断电就来不及执行到这里，盘上留着 done === false，下一轮会被认出来并提醒可续。
+    rec.done = true
     saveSubagent(rec)
     setSubagentBusy(sessionId, rec.id, false)
   }
