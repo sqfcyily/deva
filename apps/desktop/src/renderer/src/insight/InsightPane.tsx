@@ -28,6 +28,7 @@ import { DailyBars } from './DailyBars'
 import { KpiBar } from './KpiBar'
 import { SessionCards } from './SessionCards'
 import { TallyCard } from './TallyCard'
+import { AssocPane } from './AssocPane'
 import {
   dayTotals,
   sessionRows,
@@ -58,6 +59,8 @@ const ALL_WORKSPACES = '\u0000all'
 
 export function InsightPane(props: InsightPaneProps): ReactElement {
   const [range, setRange] = useState<RangeSel>('7d')
+  // 页签：总览 = 原洞察页；记忆联想 = memory-assoc 的逐步日志（一步一行，看匹配到什么 + 人工标注）。
+  const [tab, setTab] = useState<'overview' | 'assoc'>('overview')
   // 自定义区间（YYYY-MM-DD）：第一次切到「自定义」时用最近 7 天填上（见下面的 effect）。
   const [fromDay, setFromDay] = useState('')
   const [toDay, setToDay] = useState('')
@@ -194,9 +197,27 @@ export function InsightPane(props: InsightPaneProps): ReactElement {
             <div className="ci-head__title">
               <ChartColumn size={18} />
               <span>洞察</span>
-              <span className="ci-head__sub">跨会话用量统计</span>
+              <span className="ci-head__sub">{tab === 'overview' ? '跨会话用量统计' : '记忆主动联想 · 逐步日志'}</span>
+              <div className="ci-seg ci-assoc__tabs" role="group" aria-label="页签">
+                <button
+                  type="button"
+                  className={`ci-seg__btn${tab === 'overview' ? ' is-on' : ''}`}
+                  aria-pressed={tab === 'overview'}
+                  onClick={() => setTab('overview')}
+                >
+                  总览
+                </button>
+                <button
+                  type="button"
+                  className={`ci-seg__btn${tab === 'assoc' ? ' is-on' : ''}`}
+                  aria-pressed={tab === 'assoc'}
+                  onClick={() => setTab('assoc')}
+                >
+                  记忆联想
+                </button>
+              </div>
             </div>
-            <div className="ci-head__ctl">
+            <div className="ci-head__ctl" style={tab === 'assoc' ? { display: 'none' } : undefined}>
               <div className="ci-seg" role="group" aria-label="时间范围">
                 {RANGES.map((r) => (
                   <button
@@ -227,7 +248,7 @@ export function InsightPane(props: InsightPaneProps): ReactElement {
             </div>
           </div>
 
-          {range === 'custom' && (
+          {range === 'custom' && tab === 'overview' && (
             <div className="ci-custom" role="group" aria-label="自定义时间范围">
               <span className="ci-custom__lbl">从</span>
               <input
@@ -279,7 +300,9 @@ export function InsightPane(props: InsightPaneProps): ReactElement {
             </div>
           )}
 
-          {overviewError !== null && overview === null ? (
+          {tab === 'assoc' ? (
+            <AssocPane />
+          ) : overviewError !== null && overview === null ? (
             <div className="ci-empty">读取会话用量失败：{overviewError}</div>
           ) : (
             <>

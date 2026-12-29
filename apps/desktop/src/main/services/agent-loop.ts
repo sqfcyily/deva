@@ -106,6 +106,7 @@ import {
 import { insertAttachmentChips, plainTaskText, subagentDisplayArgs } from './chat-display'
 import type { InsertDelivery } from './chat-inserts'
 import { skillDirNote } from './chat-prompts'
+import { assocPartFor } from './memory-assoc'
 import { type MemberToolResult } from './chat-members'
 import { baseDir } from './role-home'
 import { MOUNT_TOOL, runMountTool } from './workspace-mount'
@@ -560,6 +561,17 @@ async function streamModelStep(run: LoopRun, step: number): Promise<ModelStep> {
     const memoryAccess = ctx.memoryAccess
     if (listsMemory && memoryAccess)
       attachListing(history, (h) => memoryListingPart(modelMessages(h), memoryAccess, ctx.workspaceRoot))
+    // 记忆主动联想（见 memory-assoc.ts）：按模型刚写出来的内容去检索记忆，命中就递到它眼前。
+    // 缺省 shadow 模式只算分写日志、返回 null（不注入）；config.memoryAssoc.mode = 'inject' 才真注入。
+    // 放在记忆清单之后：本步刚附过的那批条目已计入 announced('memory')，联想会自动跳过它们、不重复送。
+    if (listsMemory && memoryAccess)
+      attachListing(history, (h) =>
+        assocPartFor(modelMessages(h), {
+          sessionId,
+          workspaceRoot: ctx.workspaceRoot,
+          personaId
+        })
+      )
     // 项目成员名单：主对话的主轮，名单有增减或更新时附上（同技能清单）。有成员（含本对话的定时任务）时
     // 派任务 / 查状态才用得上：这两个按需加载的工具，用法还不在上下文里就随名单一并附上，免得调用时被拦。
     const listMembers = args.listMembers

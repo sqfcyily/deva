@@ -35,7 +35,10 @@ import {
   type InsightSessionKind,
   type InsightSubagentUsage,
   type InsightTallies,
-  type InsightTally
+  type InsightTally,
+  type AssocLabel,
+  type AssocLogPayload,
+  type AssocLogRow
 } from '../../shared/insight'
 import { REQUEST_LOG_LIMIT } from '../../shared/limits'
 import { summarizeSubagentIndex } from './subagent-usage'
@@ -645,8 +648,120 @@ export async function scanTallies(): Promise<InsightTallies> {
   }
 }
 
-/** 注册洞察页的两条 IPC（在 main/index.ts 的 registerChatIpc 旁边调用）。 */
+/** 联想日志的路径（<DEVA_HOME>/data/memory-assoc.jsonl）与标注文件（memory-assoc-labels.jsonl）。 */
+function assocLogFile(): string {
+  return join(getDevaHome(), 'data', 'memory-assoc.jsonl')
+}
+function assocLabelFile(): string {
+  return join(getDevaHome(), 'data', 'memory-assoc-labels.jsonl')
+}
+
+/** 读记忆条目 id → 「标题 + 正文」（全局 / 各角色 / 各项目）。只用来给「记忆联想」页签显示原文。 */
+async function assocContents(): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const home = getDevaHome()
+  const add = async (file: string): Promise<void> => {
+    try {
+      const raw = await fsp.readFile(file, 'utf8')
+      const d = JSON.parse(raw) as { entries?: { id?: string; title?: string; body?: string }[] }
+      for (const e of d.entries ?? [])
+        if (e && typeof e.id === 'string')
+          out.set(e.id, [e.title ?? '', e.body ?? ''].join('\n').trim())
+    } catch {
+      /* 文件不存在 / 坏了：跳过 */
+    }
+  }
+  await add(join(home, 'memory.json'))
+  try {
+    for (const f of await fsp.readdir(join(home, 'personas', 'memory'))) {
+      if (f.endsWith('.json')) await add(join(home, 'personas', 'memory', f))
+    }
+  } catch {
+    /* 没有角色记忆目录 */
+  }
+  try {
+    for (const d of await fsp.readdir(join(home, 'projects'))) {
+      await add(join(home, 'projects', d, 'memory.json'))
+    }
+  } catch {
+    /* 没有 projects 目录 */
+  }
+  return out
+}
+
+/**
+ * 读「记忆联想」日志（洞察页 → 记忆联想页签）。
+ * limit：取最近多少行（默认 300）；total 是日志总行数。只读，不改文件。
+ */
+export async function scanAssocLog(limit = 300): Promise<AssocLogPayload> {
+  const now = Date.now()
+  let lines: string[] = []
+  try {
+    const raw = await fsp.readFile(assocLogFile(), 'utf8')
+    lines = raw.split('\n').filter((l) => l.trim() !== '')
+  } catch {
+    /* 还没有日志 */
+  }
+  const total = lines.length
+  const rows: AssocLogRow[] = []
+  for (const l of lines.slice(-Math.max(1, limit))) {
+    try {
+      const d = JSON.parse(l) as AssocLogRow
+      if (d && typeof d.sessionId === 'string') rows.push(d)
+    } catch {
+      /* 坏行跳过 */
+    }
+  }
+  rows.reverse() // 新的在前
+  const labels: AssocLabel[] = []
+  try {
+    const raw = await fsp.readFile(assocLabelFile(), 'utf8')
+    for (const l of raw.split('\n')) {
+      if (!l.trim()) continue
+      try {
+        const d = JSON.parse(l) as AssocLabel
+        if (d && d.verdict) labels.push(d)
+      } catch {
+        /* skip */
+      }
+    }
+  } catch {
+    /* 还没标注过 */
+  }
+  const all = await assocContents()
+  const contents: Record<string, string> = {}
+  for (const r of rows) {
+    for (const t of r.top ?? []) if (all.has(t.id) && contents[t.id] === undefined) contents[t.id] = all.get(t.id) ?? ''
+    for (const id of r.picked ?? []) if (all.has(id) && contents[id] === undefined) contents[id] = all.get(id) ?? ''
+  }
+  return { generatedAt: now, total, rows, contents, labels }
+}
+
+/** 写一条人工标注（「准 / 不准」）到 memory-assoc-labels.jsonl（追加，一行一条）。 */
+export async function writeAssocLabel(label: Omit<AssocLabel, 'ts'> & { ts?: number }): Promise<{ ok: boolean }> {
+  try {
+    const line: AssocLabel = {
+      ts: label.ts ?? Date.now(),
+      sessionId: label.sessionId,
+      step: label.step,
+      verdict: label.verdict,
+      picked: label.picked ?? []
+    }
+    await fsp.mkdir(join(getDevaHome(), 'data'), { recursive: true })
+    await fsp.appendFile(assocLabelFile(), `${JSON.stringify(line)}\n`, 'utf8')
+    return { ok: true }
+  } catch {
+    return { ok: false }
+  }
+}
+
+/** 注册洞察页的 IPC（在 main/index.ts 的 registerChatIpc 旁边调用）。 */
 export function registerInsightIpc(): void {
   ipcMain.handle('insight:overview', (): Promise<InsightOverview> => scanOverview())
   ipcMain.handle('insight:tallies', (): Promise<InsightTallies> => scanTallies())
+  ipcMain.handle('insight:assocLog', (_e, limit?: number): Promise<AssocLogPayload> => scanAssocLog(limit))
+  ipcMain.handle(
+    'insight:assocLabel',
+    (_e, label: Omit<AssocLabel, 'ts'> & { ts?: number }): Promise<{ ok: boolean }> => writeAssocLabel(label)
+  )
 }

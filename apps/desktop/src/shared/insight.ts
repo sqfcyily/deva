@@ -200,3 +200,57 @@ export function dayKeysBetween(from: string, to: string): string[] {
   // 跨度超过上限（没走到 to）→ 视为非法，给空数组
   return keys.length > 0 && keys[keys.length - 1] === to ? keys : []
 }
+
+// ── 记忆联想日志（洞察页「记忆联想」页签）────────────────────────────────
+//
+// 数据源：`<DEVA_HOME>/data/memory-assoc.jsonl`（主进程 memory-assoc.ts 每步写一行）与
+// `<DEVA_HOME>/data/memory-assoc-labels.jsonl`（人在页面上标的「准 / 不准」）。
+// 一行 = 一步（一次往返）。`top[].why` 是这条候选「没被选中」的原因（picked / in-memory-listing /
+// already-assoc / cooldown / same-origin / near-dup / below-threshold / below-second-bar /
+// score-below-threshold / max-items / budget）；老日志没有 why 时页面按 reason 兜底显示。
+
+export interface AssocLogTop {
+  id: string
+  score: number
+  scope: string
+  why?: string
+  /** 命中 token 分别来自哪一路查询源。 */
+  matchedBySrc?: { thinking: number; text: number; toolHead: number; userText: number }
+  /** 命中该候选的 token（前 12 个）。 */
+  matchedTokens?: string[]
+}
+
+export interface AssocLogRow {
+  ts: number
+  sessionId: string
+  step: number
+  mode: string
+  queryTop: string[]
+  /** 查询源原文（老日志没有该字段）：模型上一步的思考 / 正文、最后一条工具结果首行、本轮用户消息。 */
+  querySrc?: { thinking: string; text: string; toolHead: string; userText: string }
+  top: AssocLogTop[]
+  picked: string[]
+  injected: boolean
+  chars: number
+  reason: string
+}
+
+export interface AssocLabel {
+  ts: number
+  sessionId: string
+  step: number
+  verdict: 'good' | 'bad'
+  picked: string[]
+}
+
+export interface AssocLogPayload {
+  generatedAt: number
+  /** 日志总行数（不是 rows.length：rows 只给最近 limit 行）。 */
+  total: number
+  /** 最近 limit 行（时间倒序：新的在前）。 */
+  rows: AssocLogRow[]
+  /** id → 记忆正文（只含 rows 里出现过的 id）。 */
+  contents: Record<string, string>
+  /** 已标注（sessionId|step → verdict）。 */
+  labels: AssocLabel[]
+}

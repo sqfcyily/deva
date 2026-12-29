@@ -3,7 +3,7 @@ import type { EffortLevel } from '../shared/effort'
 import type { UpdateState } from '../shared/update'
 import type { DeliverableInfo } from '../shared/deliverables'
 import type { PhoneLinkResult, PhonePairedEvent, PhoneQrResult, PhoneState, PhoneVia } from '../shared/phone'
-import type { InsightOverview, InsightTallies } from '../shared/insight'
+import type { AssocLabel, AssocLogPayload, InsightOverview, InsightTallies } from '../shared/insight'
 import type { AgentDraft, AutotaskDraft } from '../shared/drafts'
 import type { BrowserLiveFrame, BrowserUiState } from '../shared/browser'
 import type { SponsorResolution } from '../shared/sponsor'
@@ -1300,7 +1300,12 @@ const api = {
    */
   insight: {
     overview: (): Promise<InsightOverview> => ipcRenderer.invoke('insight:overview'),
-    tallies: (): Promise<InsightTallies> => ipcRenderer.invoke('insight:tallies')
+    tallies: (): Promise<InsightTallies> => ipcRenderer.invoke('insight:tallies'),
+    /** 记忆联想日志（洞察页 → 记忆联想页签）：读 <DEVA_HOME>/data/memory-assoc.jsonl 最近 limit 行。 */
+    assocLog: (limit?: number): Promise<AssocLogPayload> => ipcRenderer.invoke('insight:assocLog', limit),
+    /** 写一条人工标注（准 / 不准）到 memory-assoc-labels.jsonl。 */
+    assocLabel: (label: Omit<AssocLabel, 'ts'> & { ts?: number }): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('insight:assocLabel', label)
   },
   /** Deva 手机版（「手机」面板里，用户添加后才有，最多一个）。 */
   phone: {

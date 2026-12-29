@@ -112,6 +112,27 @@ function GeneralPane(): React.JSX.Element {
     setCarryThinking(next)
     void window.deva?.config?.set?.({ carryThinking: next })
   }
+  // 记忆主动联想（memory-assoc）：三态开关 —— 关 / 影子（只算分写日志，不注入）/ 注入。
+  // 读写 config.memoryAssoc；保留对象里其它字段（threshold / secondFactor 等手改项）不被覆盖。
+  const [assocMode, setAssocMode] = useState<'off' | 'shadow' | 'inject'>(() => {
+    const m = (window.deva?.config?.getSync?.() as Record<string, unknown> | undefined)?.memoryAssoc as
+      | Record<string, unknown>
+      | undefined
+    if (m && typeof m === 'object') {
+      if (m.enabled === false) return 'off'
+      return m.mode === 'inject' ? 'inject' : 'shadow'
+    }
+    return 'shadow' // 没配过 → 与主进程 assocConfig() 的缺省一致
+  })
+  const pickAssoc = (v: string): void => {
+    const next = v as 'off' | 'shadow' | 'inject'
+    setAssocMode(next)
+    const cur = (window.deva?.config?.getSync?.() as Record<string, unknown> | undefined)?.memoryAssoc
+    const base = cur && typeof cur === 'object' ? { ...(cur as Record<string, unknown>) } : {}
+    void window.deva?.config?.set?.({
+      memoryAssoc: { ...base, enabled: next !== 'off', mode: next === 'inject' ? 'inject' : 'shadow' }
+    })
+  }
   // 文字大小：点选即生效（写 <html data-chat-fs>）并落盘，见 theme/chatFontSize.ts
   const [chatFontSize, setChatFontSize] = useState<ChatFontSize>(readChatFontSize)
   const pickChatFontSize = (v: string): void => {
@@ -166,6 +187,21 @@ function GeneralPane(): React.JSX.Element {
             {t('settings.carryThinking')}
           </div>
           <Toggle on={carryThinking} onChange={toggleCarryThinking} />
+        </div>
+        <div className="cf-set__row" title={t('settings.memoryAssocHint')}>
+          <div className="cf-set__label">
+            {t('settings.memoryAssoc')}
+            <div className="cf-set__hint">{t('settings.memoryAssocHint')}</div>
+          </div>
+          <Segmented
+            value={assocMode}
+            onChange={pickAssoc}
+            options={[
+              { v: 'off', label: t('settings.memoryAssocOff') },
+              { v: 'shadow', label: t('settings.memoryAssocShadow') },
+              { v: 'inject', label: t('settings.memoryAssocInject') }
+            ]}
+          />
         </div>
         {isWin && (
           <div className="cf-set__row">
