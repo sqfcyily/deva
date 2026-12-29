@@ -1,4 +1,17 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28"
+  "updatedAt": "2026-12-29",
+  "provider": {
+    "id": "a6api",
+    "active": true,
+    "pinned": true,
+    "name": "A6api",
+    "badge": "赞助商",
+    "description": "AI Token 交易平台 · 万家渠道一站比价，GPT 倍率低至 0.01，一个 Key 用全网模型 · 保真渠道假一赔十 · 每天免费 1000 万 Token",
+    "logo": "logos/a6api.png",
+    "accent": "#2E6BFF",
+    "adapter": "openai",
+    "apiHost": "https://a6api.cc/v1",
+    "docUrl": "https://a6api.ai/?auth=register&aff=VErU"
+  }
 }

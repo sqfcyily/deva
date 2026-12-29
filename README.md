@@ -41,6 +41,18 @@
       当前多款云产品特惠热卖中，<a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">立即访问</a>
     </td>
   </tr>
+  <tr>
+    <td width="180" align="center" valign="middle">
+      <a href="https://a6api.ai/?auth=register&amp;aff=VErU" rel="sponsored nofollow" target="_blank">
+        <img src="sponsor/logos/a6api.png" width="150" alt="A6api" />
+      </a>
+    </td>
+    <td valign="middle">
+      <b>A6api</b> —— AI Token 交易平台，万家渠道一站比价，GPT 倍率低至 0.01，智能路由自动挑选又快又省的渠道，一个 Key 用全网模型。
+      渠道保真、假一赔十，严查掺水与 Token 虚标；每天免费领 1000 万 Token，每邀请 1 位好友再送 1000 万，
+      <a href="https://a6api.ai/?auth=register&amp;aff=VErU" rel="sponsored nofollow" target="_blank">立即访问</a>
+    </td>
+  </tr>
 </table>
 
 ***
