@@ -39,6 +39,20 @@ One conversation, a whole AI team
 <table>
   <tr>
     <td width="180" align="center" valign="middle">
+      <a href="https://a6api.ai/?auth=register&amp;aff=VErU" rel="sponsored nofollow" target="_blank">
+        <img src="sponsor/logos/a6api.png" width="150" alt="A6api" />
+      </a>
+    </td>
+    <td valign="middle">
+      <b>A6api</b> — AI token marketplace · the Pinduoduo of tokens<br />
+      🛒 One-stop price comparison across thousands of channels, GPT rates as low as 0.01x, smart routing that picks fast, affordable channels, one key for models across the web<br />
+      🛡 Verified authentic channels, tenfold compensation for fakes, strict checks against dilution, counterfeits and token padding<br />
+      🎁 10 million free tokens every day, plus another 10 million for each invited friend
+      <br /><a href="https://a6api.ai/?auth=register&amp;aff=VErU" rel="sponsored nofollow" target="_blank">Visit now</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="180" align="center" valign="middle">
       <a href="https://cloud.tencent.com/act/cps/redirect?redirect=2446&amp;cps_key=5b2fd10525a4ad7dde1c98fbdf05a8db&amp;from=console" rel="sponsored nofollow" target="_blank">
         <img src="sponsor/logos/tencent-cloud.svg" width="150" alt="Tencent Cloud" />
       </a>
