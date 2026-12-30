@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   Plus,
   Eye,
@@ -41,6 +41,11 @@ import { ProviderAdvanced } from './ProviderAdvanced'
  */
 
 type FetchStatus = 'idle' | 'loading' | 'done' | 'error'
+
+/** 把服务商主题色透传给 CSS（--provider-accent）；未配置时不设，CSS 回落默认强调色。 */
+function accentStyle(accent?: string): CSSProperties | undefined {
+  return accent ? ({ '--provider-accent': accent } as CSSProperties) : undefined
+}
 
 export function ModelSettings(): React.JSX.Element {
   const { t } = useI18n()
@@ -136,12 +141,12 @@ export function ModelSettings(): React.JSX.Element {
   const visibleProviders = providers
     .filter((p) => (p.purpose ?? 'llm') === 'llm' && (p.enabled || hasKey(p.id) || p.kind === 'custom'))
     .sort((a, b) => Number(!!b.sponsor) - Number(!!a.sponsor))
-  // 自定义服务商的「供应商」预设下拉：赞助商内置中转站同样排第一。
-  const sponsorPreset = providers.find((p) => p.sponsor)
-  const presetChoices = useMemo(
-    () => (sponsorPreset ? [sponsorPreset, ...providerPresets] : providerPresets),
-    [sponsorPreset]
-  )
+  // 自定义服务商的「供应商」预设下拉：赞助商内置中转站同样排最前（按配置顺序）。
+  // 只取官方赞助商预置：自定义服务商套用赞助商预置后会带上 sponsor 标记，不能把它自己也列进下拉。
+  const presetChoices = useMemo(() => {
+    const sponsors = providers.filter((p) => p.kind === 'official' && p.sponsor)
+    return sponsors.length ? [...sponsors, ...providerPresets] : providerPresets
+  }, [providers])
 
   const renderProviderRow = (p: (typeof providers)[number]): React.JSX.Element => {
     const isDecision = p.purpose === 'decision'
@@ -149,6 +154,7 @@ export function ModelSettings(): React.JSX.Element {
       <button
         key={p.id}
         className={`provider-row${p.sponsor ? ' is-sponsor' : ''}`}
+        style={accentStyle(p.accent)}
         onClick={() => openProvider(p.id)}
       >
         {p.sponsor ? (
@@ -429,7 +435,11 @@ export function ModelSettings(): React.JSX.Element {
         </>
       ) : (
         /* 详情态：编辑单个服务商，顶部工具条「返回 + 删除/启用」同一行 */
-        <section className="provider-detail" key={selectedProvider.id}>
+        <section
+          className="provider-detail"
+          key={selectedProvider.id}
+          style={accentStyle(selectedProvider.accent)}
+        >
           <div className="provider-detail__topbar">
             <button className="provider-detail__back" onClick={() => setView('list')}>
               <ChevronLeft size={16} />
@@ -542,7 +552,7 @@ export function ModelSettings(): React.JSX.Element {
                       ...(p.sponsor
                         ? {
                             badge: (
-                              <span className="tag-sponsor">
+                              <span className="tag-sponsor" style={accentStyle(p.accent)}>
                                 <Star size={10} fill="currentColor" aria-hidden="true" />
                                 {p.sponsor.badge}
                               </span>

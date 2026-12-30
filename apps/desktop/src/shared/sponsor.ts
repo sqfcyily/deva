@@ -6,8 +6,9 @@ export const SPONSOR_CONFIG_URL = `${OFFICIAL_RELAY_URL}/sponsor/config.json`
 export type SponsorAdapter = 'openai' | 'anthropic' | 'responses'
 
 /**
- * 赞助商内置中转站配置。打包时从 sponsor/config.json 的 `provider` 字段生成默认集成配置；
- * 启动时先读上次成功拉取的本地缓存，再向远端验证一次（不存在 / 过期隐藏并清缓存，网络失败沿用缓存或默认集成配置）。
+ * 赞助商内置中转站配置（最多 MAX_SPONSOR_PROVIDERS 个）。打包时从 sponsor/config.json 的 `providers`
+ * （兼容旧 `provider`）生成默认集成配置；启动时先读上次成功拉取的本地缓存，再向远端验证一次
+ * （不存在 / 过期隐藏并清缓存，网络失败沿用缓存或默认集成配置）。
  * logo：打包默认配置里为本地文件转成的 data URI；远端验证后由主进程拉取成 data URI
  * （渲染层 CSP 不允许远程图片）。
  */
@@ -33,13 +34,16 @@ export interface SponsorRelayConfig {
 /**
  * 启动验证结果（主进程 → 渲染层）：
  * verified=false → 尚未验证完成 / 网络失败（渲染层继续用打包时的默认集成配置）；
- * verified=true + provider=null → 远端明确不存在 / 已停用 / 已过期（隐藏赞助商项）；
- * verified=true + provider=配置 → 远端验证通过，更新为远端配置。
+ * verified=true + providers=[] → 远端明确不存在 / 已停用 / 已过期（隐藏全部赞助商项）；
+ * verified=true + providers=[…] → 远端验证通过，更新为远端配置（最多 MAX_SPONSOR_PROVIDERS 个）。
  */
 export interface SponsorResolution {
   verified: boolean
-  provider: SponsorRelayConfig | null
+  providers: SponsorRelayConfig[]
 }
+
+/** 同时最多展示的赞助商内置中转站数量（与 docs/sponsorship.md 的 3 个席位一致）。 */
+export const MAX_SPONSOR_PROVIDERS = 3
 
 const ID_RE = /^[a-z0-9][a-z0-9_-]{1,40}$/i
 const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
@@ -70,11 +74,20 @@ function isoDate(v: unknown): string | undefined {
   return Number.isFinite(t) ? new Date(t).toISOString() : undefined
 }
 
-function providerObject(raw: unknown): Record<string, unknown> | null {
-  if (!raw || typeof raw !== 'object') return null
-  const rawProvider = (raw as { provider?: unknown }).provider
-  if (!rawProvider || typeof rawProvider !== 'object') return null
-  return rawProvider as Record<string, unknown>
+/**
+ * 取配置里的赞助商原始条目：新版 `providers` 数组（最多取前 MAX_SPONSOR_PROVIDERS 个有效项），
+ * 兼容旧版单个 `provider` 字段。提供了 `providers`（即使是空数组）就以它为准，不再回退到 `provider`，
+ * 这样新版配置可以在保留旧字段给旧客户端的同时用 `providers: []` 停用。
+ */
+function providerRecords(raw: unknown): Record<string, unknown>[] {
+  if (!raw || typeof raw !== 'object') return []
+  const r = raw as { providers?: unknown; provider?: unknown }
+  if (Array.isArray(r.providers))
+    return r.providers.filter(
+      (x): x is Record<string, unknown> => !!x && typeof x === 'object'
+    )
+  if (r.provider && typeof r.provider === 'object') return [r.provider as Record<string, unknown>]
+  return []
 }
 
 function buildSponsorConfig(
@@ -114,29 +127,59 @@ function buildSponsorConfig(
 }
 
 /**
- * 解析 sponsor/config.json 里的 `provider` 字段。缺省 / active:false / 字段不合法时回 null
- * （界面不显示赞助商中转站，不影响其余服务商）。过期 / 未到生效时间由 `isSponsorConfigActive` 判断。
+ * 解析 sponsor/config.json 里的赞助商条目（`providers` 数组，兼容旧的单个 `provider`）。
+ * 过滤掉字段不合法 / active:false / 不在有效期内的条目，按配置顺序去重，最多返回 MAX_SPONSOR_PROVIDERS 个。
+ * 缺省或全部无效时返回空数组（界面不显示赞助商中转站，不影响其余服务商）。
+ * `resolveLogo` 供本地覆盖配置按文件路径解析 Logo；缺省按 configUrl 解析 https 地址。
  */
-export function parseSponsorConfig(raw: unknown, configUrl: string): SponsorRelayConfig | null {
-  const p = providerObject(raw)
-  if (!p) return null
-  return buildSponsorConfig(
-    p,
-    httpsUrl(p.logo, configUrl),
-    httpsUrl(str(p.docUrl) || p.url, configUrl)
-  )
+export function parseSponsorConfig(
+  raw: unknown,
+  configUrl: string,
+  resolveLogo?: (logoRaw: string) => string | undefined
+): SponsorRelayConfig[] {
+  const out: SponsorRelayConfig[] = []
+  const seen = new Set<string>()
+  for (const p of providerRecords(raw)) {
+    const logoRaw = str(p.logo)
+    const logo = resolveLogo ? resolveLogo(logoRaw) : httpsUrl(logoRaw, configUrl)
+    const cfg = buildSponsorConfig(
+      p,
+      logo,
+      httpsUrl(str(p.docUrl) || p.url, configUrl)
+    )
+    if (!cfg || seen.has(cfg.id) || !isSponsorConfigActive(cfg)) continue
+    seen.add(cfg.id)
+    out.push(cfg)
+    if (out.length >= MAX_SPONSOR_PROVIDERS) break
+  }
+  return out
 }
 
-/** 解析本地缓存的上次成功配置：Logo 已是 data URI，不是 https 地址。 */
-export function parseCachedSponsorConfig(raw: unknown): SponsorRelayConfig | null {
-  const p = providerObject(raw)
-  if (!p) return null
-  const logo = str(p.logo)
-  return buildSponsorConfig(
-    p,
-    DATA_IMAGE_RE.test(logo) && logo.length <= DATA_IMAGE_MAX ? logo : undefined,
-    httpsUrl(p.docUrl)
-  )
+/**
+ * 解析本地缓存的上次成功配置：Logo 已是 data URI，不是 https 地址。
+ * 缓存文件里没有任何可解析条目时返回 null（回退到打包内置配置）；有条目但全部无效 / 过期时返回空数组（隐藏）。
+ */
+export function parseCachedSponsorConfig(raw: unknown): SponsorRelayConfig[] | null {
+  const records = providerRecords(raw)
+  if (records.length === 0) return null
+  const out: SponsorRelayConfig[] = []
+  const seen = new Set<string>()
+  let built = 0
+  for (const p of records) {
+    const logo = str(p.logo)
+    const cfg = buildSponsorConfig(
+      p,
+      DATA_IMAGE_RE.test(logo) && logo.length <= DATA_IMAGE_MAX ? logo : undefined,
+      httpsUrl(p.docUrl)
+    )
+    if (!cfg || seen.has(cfg.id)) continue
+    built++
+    seen.add(cfg.id)
+    if (!isSponsorConfigActive(cfg)) continue
+    out.push(cfg)
+    if (out.length >= MAX_SPONSOR_PROVIDERS) break
+  }
+  return built > 0 ? out : null
 }
 
 /** 配置当前是否生效（启用 + 在有效期内）。 */

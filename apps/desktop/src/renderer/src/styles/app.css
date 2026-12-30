@@ -2334,19 +2334,20 @@ button.tl__line:hover {
   color: var(--fg-muted);
   margin-bottom: var(--space-3);
 }
-/* 赞助商内置中转站：引导卡首行整行卡片，置于所有服务商之前 */
+/* 赞助商内置中转站：引导卡首行整行卡片，置于所有服务商之前；底色 / 边框跟随服务商主题色，未配置回落默认强调色 */
 .setup__sponsor {
+  --pa: var(--provider-accent, var(--accent));
   display: flex;
   align-items: center;
   gap: 12px;
   width: 100%;
   padding: 12px 14px;
   margin-bottom: var(--space-2);
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--pa) 55%, var(--border));
   border-radius: var(--radius);
   background: linear-gradient(
     120deg,
-    color-mix(in srgb, var(--accent) 12%, var(--bg-elevated)),
+    color-mix(in srgb, var(--pa) 12%, var(--bg-elevated)),
     var(--bg-elevated) 62%
   );
   color: var(--fg);
@@ -2354,8 +2355,8 @@ button.tl__line:hover {
   cursor: pointer;
 }
 .setup__sponsor:hover {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-tint);
+  border-color: var(--pa);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pa) 15%, transparent);
 }
 .setup__sponsor-logo {
   flex: none;
@@ -2366,7 +2367,7 @@ button.tl__line:hover {
   border-radius: 10px;
   overflow: hidden;
   color: #fff;
-  background: var(--accent);
+  background: var(--provider-accent, var(--accent));
   object-fit: contain;
 }
 img.setup__sponsor-logo {
@@ -2409,8 +2410,8 @@ img.setup__sponsor-logo {
   gap: 3px;
   padding: 1px 7px;
   border-radius: var(--radius-full);
-  background: var(--accent-tint);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--provider-accent, var(--accent)) 14%, transparent);
+  color: var(--provider-accent, var(--accent));
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.5;
@@ -2420,6 +2421,8 @@ img.setup__sponsor-logo {
 .setup__sponsor-desc {
   font-size: 12px;
   line-height: 1.45;
+  /* 固定占两行高度：短简介也撑满两行，多张赞助商卡片高度保持一致；最多显示两行。 */
+  min-height: calc(1.45em * 2);
   color: var(--fg-muted);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2430,7 +2433,7 @@ img.setup__sponsor-logo {
   flex: none;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--provider-accent, var(--accent));
   white-space: nowrap;
 }
 .setup__subhead {
@@ -4863,12 +4866,13 @@ button.projmenu__item:disabled {
 .provider-row__dot.is-on {
   background: var(--success);
 }
-/* 赞助商内置中转站：列表首位、浅主题色渐变底 + Logo + 徽标 */
+/* 赞助商内置中转站：列表首位、浅主题色渐变底 + Logo + 徽标（颜色取服务商主题色，未配置回落默认强调色） */
 .provider-row.is-sponsor {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
+  --pa: var(--provider-accent, var(--accent));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pa) 10%, transparent), transparent 70%);
 }
 .provider-row.is-sponsor:hover {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: color-mix(in srgb, var(--pa) 14%, transparent);
 }
 .provider-row__logo {
   flex: none;
@@ -4879,7 +4883,7 @@ button.projmenu__item:disabled {
   border-radius: 7px;
   overflow: hidden;
   color: #fff;
-  background: var(--accent);
+  background: var(--provider-accent, var(--accent));
   object-fit: contain;
 }
 img.provider-row__logo {
@@ -4895,8 +4899,8 @@ img.provider-row__logo {
   gap: 3px;
   padding: 1px 7px;
   border-radius: var(--radius-full);
-  background: var(--accent-tint);
-  color: var(--accent);
+  background: color-mix(in srgb, var(--provider-accent, var(--accent)) 14%, transparent);
+  color: var(--provider-accent, var(--accent));
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.5;

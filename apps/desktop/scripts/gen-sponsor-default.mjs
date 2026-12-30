@@ -1,7 +1,7 @@
 /**
  * 打包 / 构建前生成内置赞助商中转站默认配置：
- * 读取仓库根目录的 sponsor/config.json，取 `provider` 字段并内联 Logo（转成 data URI），
- * 写入 src/shared/sponsor-default.generated.ts，随应用一起打包。
+ * 读取仓库根目录的 sponsor/config.json，取 `providers` 数组（兼容旧 `provider`）并内联 Logo
+ * （转成 data URI），最多 3 个，写入 src/shared/sponsor-default.generated.ts，随应用一起打包。
  *
  * 运行时无需先拉取远程配置即可显示；应用每次启动再向远端 /sponsor/config.json 验证一次：
  * 远端不存在 / 停用 / 过期则隐藏，网络失败则沿用这里生成的默认集成配置。
@@ -80,19 +80,16 @@ function inlineLogo(logoPath) {
   return `data:${mime};base64,${buf.toString('base64')}`
 }
 
-function buildProvider() {
-  if (!existsSync(CONFIG_FILE)) {
-    console.warn(`[gen-sponsor] 未找到 ${CONFIG_FILE}，内置赞助商配置为空`)
-    return null
-  }
-  let raw
-  try {
-    raw = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
-  } catch (err) {
-    console.error(`[gen-sponsor] 解析 sponsor/config.json 失败：${err.message}`)
-    return null
-  }
-  const p = raw?.provider
+const MAX_PROVIDERS = 3
+
+function providerRecords(raw) {
+  if (!raw || typeof raw !== 'object') return []
+  if (Array.isArray(raw.providers)) return raw.providers.filter((x) => x && typeof x === 'object')
+  if (raw.provider && typeof raw.provider === 'object') return [raw.provider]
+  return []
+}
+
+function buildProvider(p) {
   if (!p || typeof p !== 'object') return null
   if (p.active === false) return null
 
@@ -101,7 +98,7 @@ function buildProvider() {
   const apiHost = httpsUrl(p.apiHost)
   const adapter = str(p.adapter)
   if (!ID_RE.test(id) || !name || name.length > 80 || !apiHost || !ADAPTERS.includes(adapter)) {
-    console.warn('[gen-sponsor] sponsor/config.json 的 provider 字段不合法，内置赞助商配置为空')
+    console.warn(`[gen-sponsor] sponsor/config.json 中的服务商 ${id || '(无 id)'} 字段不合法，已跳过`)
     return null
   }
 
@@ -130,18 +127,42 @@ function buildProvider() {
   }
 }
 
-const provider = buildProvider()
+function buildProviders() {
+  if (!existsSync(CONFIG_FILE)) {
+    console.warn(`[gen-sponsor] 未找到 ${CONFIG_FILE}，内置赞助商配置为空`)
+    return []
+  }
+  let raw
+  try {
+    raw = JSON.parse(readFileSync(CONFIG_FILE, 'utf8'))
+  } catch (err) {
+    console.error(`[gen-sponsor] 解析 sponsor/config.json 失败：${err.message}`)
+    return []
+  }
+  const out = []
+  const seen = new Set()
+  for (const p of providerRecords(raw)) {
+    const cfg = buildProvider(p)
+    if (!cfg || seen.has(cfg.id)) continue
+    seen.add(cfg.id)
+    out.push(cfg)
+    if (out.length >= MAX_PROVIDERS) break
+  }
+  return out
+}
+
+const providers = buildProviders()
 const out = `/**
  * 此文件由 scripts/gen-sponsor-default.mjs 根据 sponsor/config.json 自动生成，请勿手改。
  * 修改赞助商内置中转站配置后，重新执行构建 / typecheck 或 \`npm run gen:sponsor\` 即可更新。
  */
 import type { SponsorRelayConfig } from './sponsor'
 
-export const BUNDLED_SPONSOR_PROVIDER: SponsorRelayConfig | null = ${JSON.stringify(provider, null, 2)}
+export const BUNDLED_SPONSOR_PROVIDERS: SponsorRelayConfig[] = ${JSON.stringify(providers, null, 2)}
 `
 writeFileSync(OUT_FILE, out, 'utf8')
 console.log(
-  provider
-    ? `[gen-sponsor] 已生成内置赞助商配置：${provider.name}（${provider.id}）`
+  providers.length
+    ? `[gen-sponsor] 已生成内置赞助商配置：${providers.map((p) => `${p.name}（${p.id}）`).join('、')}`
     : '[gen-sponsor] 已生成内置赞助商配置：空（不显示内置赞助商中转站）'
 )

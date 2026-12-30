@@ -2,11 +2,12 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { seedProviders, type Provider, type ModelDef, type ProviderPurpose } from '../mock/models'
 import type { EffortLevel } from '../../../preload'
 import {
+  MAX_SPONSOR_PROVIDERS,
   isSponsorConfigActive,
   type SponsorRelayConfig,
   type SponsorResolution
 } from '../../../shared/sponsor'
-import { BUNDLED_SPONSOR_PROVIDER } from '../../../shared/sponsor-default.generated'
+import { BUNDLED_SPONSOR_PROVIDERS } from '../../../shared/sponsor-default.generated'
 
 /**
  * 模型配置（全局，与项目无关）。
@@ -122,10 +123,11 @@ function freshSeed(p: Provider): Provider {
   return { ...p, purpose: p.purpose ?? 'llm', models: p.models.map((mm) => ({ ...mm })) }
 }
 
-/** 打包时随包内置的赞助商中转站（若配置为空或已过有效期则为 null）。 */
-function bundledSponsorProvider(): Provider | null {
-  const bundled = BUNDLED_SPONSOR_PROVIDER
-  return bundled && isSponsorConfigActive(bundled) ? sponsorToProvider(bundled) : null
+/** 打包时随包内置的赞助商中转站（过滤掉已过有效期 / 未到生效时间的，最多保留 MAX_SPONSOR_PROVIDERS 个）。 */
+function bundledSponsorProviders(): Provider[] {
+  return BUNDLED_SPONSOR_PROVIDERS.filter((c) => isSponsorConfigActive(c))
+    .slice(0, MAX_SPONSOR_PROVIDERS)
+    .map(sponsorToProvider)
 }
 
 /** 远程赞助商中转站配置 → 应用内服务商（官方预置，置顶展示）。 */
@@ -152,10 +154,12 @@ function sponsorToProvider(cfg: SponsorRelayConfig): Provider {
 export function ModelsProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [providers, setProviders] = useState<Provider[]>(() => seedProviders.map(freshSeed))
   const [selectedProviderId, setSelectedProviderId] = useState<string>(seedProviders[0].id)
-  // 赞助商内置中转站：默认用打包时集成的配置，启动验证后按远端结果更新或移除（null）
-  const [sponsorProvider, setSponsorProvider] = useState<Provider | null>(bundledSponsorProvider)
-  // 已知的赞助商内置中转站服务商 id（用于验证失败为「不存在 / 过期」时连同旧配置一起清除）
-  const sponsorIdRef = useRef<string | null>(BUNDLED_SPONSOR_PROVIDER?.id ?? null)
+  // 赞助商内置中转站：默认用打包时集成的配置，启动验证后按远端结果更新或移除（空数组 = 全隐藏）
+  const [sponsorProviders, setSponsorProviders] = useState<Provider[]>(bundledSponsorProviders)
+  // 是否已从主进程拿到校验结果：拿到前不删除已保存的赞助商条目，免得内置默认清单与上次配置不同时误删
+  const [sponsorResolved, setSponsorResolved] = useState(false)
+  // 已知的赞助商内置中转站服务商 id（用于验证为「不存在 / 过期」时连同旧配置一起清除）
+  const sponsorIdsRef = useRef<Set<string>>(new Set(BUNDLED_SPONSOR_PROVIDERS.map((p) => p.id)))
   // 不内置默认模型，也不设显式「默认」入口：新用户首次在对话输入框选择模型后即记为「最近使用」，
   // 之后新对话默认沿用它（在此之前对话顶部显示「选择模型」）。
   const [activeModelId, setActiveModelId] = useState<string | null>(null)
@@ -164,6 +168,8 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
   // providerId -> 是否已配置密钥；以及加密是否可用
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({})
   const [secretsAvailable, setSecretsAvailable] = useState(true)
+  // 密钥清单是否已读完：读完前不能判断退役赞助商是否「已配置」（有密钥但还没拉模型的也要保留）
+  const [keysLoaded, setKeysLoaded] = useState(false)
 
   // 配置载入完成前不回写，避免用默认种子覆盖已存 ~/.deva/config.json
   const [hydrated, setHydrated] = useState(false)
@@ -181,6 +187,8 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
         setSecretsAvailable(available)
       } catch {
         /* 首次运行或不可用：保持空态 */
+      } finally {
+        if (alive) setKeysLoaded(true)
       }
     })()
     return () => {
@@ -230,19 +238,19 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
   }, [])
 
   // 订阅启动验证结果：未验证 / 网络失败（verified=false）时沿用打包时的默认集成配置；
-  // 远端明确不存在 / 停用 / 过期（verified=true 且 provider=null）则移除赞助商服务商及其模型。
+  // 远端明确不存在 / 停用 / 过期（verified=true 且 providers=[]）则移除赞助商服务商及其模型。
   useEffect(() => {
     let alive = true
     const apply = (res: SponsorResolution | null | undefined): void => {
       if (!alive || !res || !res.verified) return
-      if (res.provider && isSponsorConfigActive(res.provider)) {
-        sponsorIdRef.current = res.provider.id
-        setSponsorProvider(sponsorToProvider(res.provider))
-      } else {
-        // 远端验证成功且不存在 / 已过期：记住当前配置里的 id 以便连同旧的已保存服务商一起清除
-        if (res.provider) sponsorIdRef.current = res.provider.id
-        setSponsorProvider(null)
-      }
+      setSponsorResolved(true)
+      const all = Array.isArray(res.providers) ? res.providers : []
+      // 记住远端出现过的 id（含已过期 / 不再生效的），便于连同旧的已保存服务商一起清除
+      for (const cfg of all) sponsorIdsRef.current.add(cfg.id)
+      const active = all
+        .filter((cfg) => isSponsorConfigActive(cfg))
+        .slice(0, MAX_SPONSOR_PROVIDERS)
+      setSponsorProviders(active.map(sponsorToProvider))
     }
     void window.deva.sponsor
       .getConfig()
@@ -257,37 +265,56 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
     }
   }, [])
 
-  // 把赞助商中转站并入服务商清单：已有则只更新远程元数据（保留用户已配的启用态 / 模型），
-  // 没有则插到最前面（输入框模型选择器等处自然置顶）；
-  // 远端验证为不存在 / 过期时，把内置赞助商及由它套用出来的服务商配置一并清除。
+  // 把赞助商中转站并入服务商清单：已有的只更新远程元数据（保留用户已配的启用态 / 模型），
+  // 没有的插到最前面（按配置顺序置顶）。
+  // 不再生效的赞助商：用户已配置过（有模型 / 已启用 / 已存密钥）的保留下来——去掉赞助商标识、改为普通自定义
+  // 服务商，绝不删除；完全没配置过的旧赞助商项才清理。
   useEffect(() => {
     if (!hydrated) return
     setProviders((list) => {
-      if (!sponsorProvider) {
-        const known = new Set<string>()
-        if (sponsorIdRef.current) known.add(sponsorIdRef.current)
-        if (BUNDLED_SPONSOR_PROVIDER) known.add(BUNDLED_SPONSOR_PROVIDER.id)
-        const isSponsorEntry = (p: Provider): boolean => Boolean(p.sponsor) || known.has(p.id)
-        if (!list.some(isSponsorEntry)) return list
-        return list.filter((p) => !isSponsorEntry(p))
+      const activeIds = new Set(sponsorProviders.map((p) => p.id))
+      const known = sponsorIdsRef.current
+      // 只把「由赞助商配置注入的官方服务商」当作受管理的赞助商项：
+      // 用户在设置里新建自定义服务商并套用赞助商预置后也带 sponsor 标记，但它属于用户自己的配置，
+      // 不在清理 / 去标识范围内（保留赞助商户风格与徽标）。
+      const looksSponsor = (p: Provider): boolean =>
+        p.kind === 'official' && (Boolean(p.sponsor) || known.has(p.id))
+      const configured = (p: Provider): boolean =>
+        p.models.length > 0 || p.enabled || Boolean(keyStatus[p.id])
+      const rest: Provider[] = []
+      for (const p of list) {
+        if (activeIds.has(p.id)) continue // 稍后由最新的赞助商配置重新置顶合并（保留已配数据）
+        // 主进程校验结果 / 密钥清单回来前，不删、不改任何已保存的赞助商
+        if (sponsorResolved && keysLoaded && looksSponsor(p)) {
+          if (configured(p)) {
+            const { sponsor: _omit, ...plain } = p
+            rest.push({ ...plain, kind: 'custom' })
+          }
+          continue
+        }
+        rest.push(p)
       }
-      const cleaned = list.filter((p) => !(p.sponsor && p.id !== sponsorProvider.id))
-      const idx = cleaned.findIndex((p) => p.id === sponsorProvider.id)
-      if (idx < 0) return [sponsorProvider, ...cleaned]
-      const cur = cleaned[idx]
-      const next: Provider = {
-        ...cur,
-        name: sponsorProvider.name,
-        accent: sponsorProvider.accent,
-        adapter: sponsorProvider.adapter,
-        apiHost: sponsorProvider.apiHost,
-        sponsor: sponsorProvider.sponsor,
-        ...(sponsorProvider.docUrl ? { docUrl: sponsorProvider.docUrl } : {})
-      }
-      if (!sponsorProvider.docUrl) delete next.docUrl
-      return [...cleaned.slice(0, idx), next, ...cleaned.slice(idx + 1)]
+      const byId = new Map(list.map((p) => [p.id, p]))
+      const mergedSponsors = sponsorProviders.map((sp) => {
+        const cur = byId.get(sp.id)
+        if (!cur) return sp
+        const next: Provider = {
+          ...cur,
+          name: sp.name,
+          accent: sp.accent,
+          adapter: sp.adapter,
+          apiHost: sp.apiHost,
+          sponsor: sp.sponsor,
+          ...(sp.docUrl ? { docUrl: sp.docUrl } : {})
+        }
+        if (!sp.docUrl) delete next.docUrl
+        return next
+      })
+      const nextList = [...mergedSponsors, ...rest]
+      if (nextList.length === list.length && nextList.every((p, i) => p === list[i])) return list
+      return nextList
     })
-  }, [hydrated, sponsorProvider])
+  }, [hydrated, sponsorProviders, sponsorResolved, keysLoaded, keyStatus])
 
   // 服务商被清除后，顺带清理指向已不存在的服务商的当前选择（选中项 / 最近使用模型）。
   useEffect(() => {
@@ -381,7 +408,8 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
         void window.deva.secrets.delete(id)
         // 官方预置不移出清单，而是恢复为初始状态（未启用、预置模型）：没了密钥又未启用，设置页列表即不再显示，
         // 对话区的接入引导仍能再选它。移出清单的话，引导卡里要到重启、载入时从种子补回才有它。
-        const seed = seedProviders.find((p) => p.id === id) ?? (sponsorProvider?.id === id ? sponsorProvider : undefined)
+        const seed =
+          seedProviders.find((p) => p.id === id) ?? sponsorProviders.find((p) => p.id === id)
         if (seed) {
           setProviders((list) => list.map((p) => (p.id === id ? freshSeed(seed) : p)))
         } else {
@@ -451,7 +479,7 @@ export function ModelsProvider({ children }: { children: ReactNode }): React.JSX
       secretsAvailable,
       ready: hydrated
     }),
-    [providers, selectedProviderId, activeModelId, activeEffort, keyStatus, secretsAvailable, hydrated, sponsorProvider]
+    [providers, selectedProviderId, activeModelId, activeEffort, keyStatus, secretsAvailable, hydrated, sponsorProviders]
   )
 
   return <ModelsContext.Provider value={value}>{children}</ModelsContext.Provider>

@@ -25,12 +25,19 @@ try {
   fail(`sponsor/config.json 不是合法 JSON：${e.message}`)
 }
 
-// 校验配置里引用的 Logo 文件确实存在，避免部署后线上缺图。
-const provider = config.provider && typeof config.provider === 'object' ? config.provider : null
-if (provider && typeof provider.logo === 'string' && provider.logo.trim()) {
-  const logoPath = resolve(src, provider.logo)
-  if (!logoPath.startsWith(src) || !existsSync(logoPath)) {
-    fail(`赞助商内置中转站的 Logo 不存在：sponsor/${provider.logo}`)
+// 校验配置里引用的 Logo 文件确实存在，避免部署后线上缺图（兼容 providers 数组与旧的单个 provider）。
+const providers = Array.isArray(config.providers)
+  ? config.providers
+  : config.provider && typeof config.provider === 'object'
+    ? [config.provider]
+    : []
+for (const p of providers) {
+  if (!p || typeof p !== 'object') continue
+  if (typeof p.logo === 'string' && p.logo.trim()) {
+    const logoPath = resolve(src, p.logo)
+    if (!logoPath.startsWith(src) || !existsSync(logoPath)) {
+      fail(`赞助商内置中转站的 Logo 不存在：sponsor/${p.logo}`)
+    }
   }
 }
 
