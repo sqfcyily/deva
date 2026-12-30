@@ -7,7 +7,7 @@ export type SponsorAdapter = 'openai' | 'anthropic' | 'responses'
 
 /**
  * 赞助商内置中转站配置。打包时从 sponsor/config.json 的 `provider` 字段生成默认集成配置；
- * 启动后再向远端验证一次（不存在 / 过期隐藏，网络失败沿用默认集成配置）。
+ * 启动时先读上次成功拉取的本地缓存，再向远端验证一次（不存在 / 过期隐藏并清缓存，网络失败沿用缓存或默认集成配置）。
  * logo：打包默认配置里为本地文件转成的 data URI；远端验证后由主进程拉取成 data URI
  * （渲染层 CSP 不允许远程图片）。
  */
@@ -44,6 +44,9 @@ export interface SponsorResolution {
 const ID_RE = /^[a-z0-9][a-z0-9_-]{1,40}$/i
 const HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 const ADAPTERS: readonly SponsorAdapter[] = ['openai', 'anthropic', 'responses']
+/** 缓存里的 Logo 已是 data URI（主进程拉取后转存），不做 https 解析。 */
+const DATA_IMAGE_RE = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+$/i
+const DATA_IMAGE_MAX = 768 * 1024
 
 function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : ''
@@ -67,15 +70,18 @@ function isoDate(v: unknown): string | undefined {
   return Number.isFinite(t) ? new Date(t).toISOString() : undefined
 }
 
-/**
- * 解析 sponsor/config.json 里的 `provider` 字段。缺省 / active:false / 字段不合法时回 null
- * （界面不显示赞助商中转站，不影响其余服务商）。过期 / 未到生效时间由 `isSponsorConfigActive` 判断。
- */
-export function parseSponsorConfig(raw: unknown, configUrl: string): SponsorRelayConfig | null {
+function providerObject(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== 'object') return null
   const rawProvider = (raw as { provider?: unknown }).provider
   if (!rawProvider || typeof rawProvider !== 'object') return null
-  const p = rawProvider as Record<string, unknown>
+  return rawProvider as Record<string, unknown>
+}
+
+function buildSponsorConfig(
+  p: Record<string, unknown>,
+  logo: string | undefined,
+  docUrl: string | undefined
+): SponsorRelayConfig | null {
   if (p.active === false) return null
 
   const id = str(p.id)
@@ -87,8 +93,6 @@ export function parseSponsorConfig(raw: unknown, configUrl: string): SponsorRela
   const accentRaw = str(p.accent)
   const badgeRaw = str(p.badge)
   const description = str(p.description).slice(0, 240)
-  const logo = httpsUrl(p.logo, configUrl)
-  const docUrl = httpsUrl(str(p.docUrl) || p.url, configUrl)
   const startsAt = isoDate(p.startsAt)
   const expiresAt = isoDate(p.expiresAt ?? p.endsAt)
 
@@ -107,6 +111,32 @@ export function parseSponsorConfig(raw: unknown, configUrl: string): SponsorRela
     active: true,
     pinned: p.pinned !== false
   }
+}
+
+/**
+ * 解析 sponsor/config.json 里的 `provider` 字段。缺省 / active:false / 字段不合法时回 null
+ * （界面不显示赞助商中转站，不影响其余服务商）。过期 / 未到生效时间由 `isSponsorConfigActive` 判断。
+ */
+export function parseSponsorConfig(raw: unknown, configUrl: string): SponsorRelayConfig | null {
+  const p = providerObject(raw)
+  if (!p) return null
+  return buildSponsorConfig(
+    p,
+    httpsUrl(p.logo, configUrl),
+    httpsUrl(str(p.docUrl) || p.url, configUrl)
+  )
+}
+
+/** 解析本地缓存的上次成功配置：Logo 已是 data URI，不是 https 地址。 */
+export function parseCachedSponsorConfig(raw: unknown): SponsorRelayConfig | null {
+  const p = providerObject(raw)
+  if (!p) return null
+  const logo = str(p.logo)
+  return buildSponsorConfig(
+    p,
+    DATA_IMAGE_RE.test(logo) && logo.length <= DATA_IMAGE_MAX ? logo : undefined,
+    httpsUrl(p.docUrl)
+  )
 }
 
 /** 配置当前是否生效（启用 + 在有效期内）。 */
