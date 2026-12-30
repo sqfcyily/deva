@@ -412,18 +412,19 @@ export function ChatFirstShell(): React.JSX.Element {
   }, [selectSession])
 
   /** 与某身份发起新对话：新建空会话（首发落绑定，并快照该身份当时的偏好模型）→ 回到消息视图。 */
-  const startWith = (personaId: string): void => {
-    newSession(personaId, undefined, personas.find((p) => p.id === personaId)?.model)
+  const startWith = (personaId: string, focusRoot: string | null = null): void => {
+    newSession(personaId, focusRoot, personas.find((p) => p.id === personaId)?.model)
     setRailTab('chats')
   }
   /**
    * 右键菜单「新开对话」：以选中对话的**原角色**发起一条全新对话（复用 startWith → 新建空会话并
-   * 快照该角色当前偏好模型）。原角色已删（或为旧无绑定会话）时回落兜底身份，绝不无绑定裸建。
+   * 快照该角色当前偏好模型），并沿用原对话已挂载的目录（focusRoot）。原角色已删（或为旧无绑定会话）时
+   * 回落兜底身份，绝不无绑定裸建。
    */
   const newChatFromThread = (id: string): void => {
     const source = railSessions.find((s) => s.id === id)
     const personaId = source?.personaId ?? defaultPersonaId
-    if (personaId) startWith(personaId)
+    if (personaId) startWith(personaId, source?.focusRoot ?? null)
   }
   /**
    * 「通过对话添加角色」：新建一个绑定兜底身份（通常「通用」）的空对话，把引导语**预填进输入框**，
