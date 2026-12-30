@@ -1168,6 +1168,7 @@ const zhCN: MessageTree = {
     unmountHint: '卸载工作区，回到默认工作区',
     resizeSidebar: '拖动调整宽度，双击恢复默认',
     resizeComposer: '拖动调整输入框高度，双击恢复默认',
+    suggestionTab: 'Tab 填入',
     mountWorkspace: '挂载工作区',
     // 已挂载 chip 的文件夹名菜单
     ws: {
@@ -2765,6 +2766,7 @@ const en: MessageTree = {
     unmountHint: 'Unmount the workspace and go back to the default workspace',
     resizeSidebar: 'Drag to resize, double-click to reset',
     resizeComposer: 'Drag to resize the input box, double-click to reset',
+    suggestionTab: 'Tab to fill',
     mountWorkspace: 'Mount workspace',
     ws: {
       menuHint: 'Folder actions',

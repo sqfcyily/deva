@@ -802,6 +802,7 @@ function onBusEvent({ turnId, sessionId, event }: ChatEventPayload): void {
     event.type === 'usage' ||
     event.type === 'turn_start' ||
     event.type === 'todos' ||
+    event.type === 'suggestions' ||
     event.type === 'compacting' ||
     event.type === 'insert' ||
     event.type === 'inserts' ||

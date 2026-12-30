@@ -495,6 +495,11 @@ export type ChatStreamEvent =
   /** 本次 todo_write 令清单全部完成：在对话流里落一张「已完成清单」卡（与重开时同形）。 */
   | { type: 'todo_done'; id: string; title: string; items: TodoItem[] }
   /**
+   * 下一步建议（会话级，空 turnId）：回合正常结束后由主进程单独发一次轻量请求生成，供输入框以 ghost 提示
+   * 展示、按 Tab 采纳进输入框（不保存进对话历史）。text 为空串 / null = 无建议（清除）。
+   */
+  | { type: 'suggestions'; text: string | null }
+  /**
    * 请求挂载工作区：模型调用 mount_workspace（用户要处理某个已有的项目却没挂载），暂停循环等用户选文件夹。
    * question = 卡片上的问句（模型给的，可缺省）。目录只能由用户选，模型给不了路径。
    * member：为成员选择它负责的文件夹（create_member 的 pick_folder，或成员会话里的 mount_workspace）。

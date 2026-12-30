@@ -2713,6 +2713,38 @@ button.cf-mask__pill:hover {
   pointer-events: none;
   user-select: none;
 }
+/* 下一步建议 ghost 提示（空输入框时出现在占位提示的位置）：淡字预览建议原文，右侧小键帽提示 Tab 采纳。 */
+.cf-draft__ghost {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  right: 2px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--fg-subtle);
+  opacity: 0.8;
+  pointer-events: none;
+  user-select: none;
+}
+.cf-draft__ghost-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.cf-draft__ghost-key {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-inset);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
 /* 开头会生效的 /指令（已启用技能、整条只有它的 /compact /rewind）：只上色，不加底色。 */
 .cf-slash-token {
   color: var(--accent);

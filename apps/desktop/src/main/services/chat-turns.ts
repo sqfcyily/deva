@@ -120,6 +120,7 @@ import { pendingNotices, takeNotices, wakeForNotices } from './background-tasks'
 import { roleHome } from './role-home'
 import { buildMountTool } from './workspace-mount'
 import { pendingHandoffs, deliverResult, finishInform, taskAsks, reportTaskAsk } from './chat-task-handoff'
+import { cancelNextSuggestion, requestNextSuggestions } from './next-suggestions'
 import {
   memberDispatches,
   markDispatchesDelivered,
@@ -197,6 +198,8 @@ function sameRoot(a: string | null, b: string | null): boolean {
 
 /** 广播回合开始：本轮用户消息（历史末条）按展示形态带出，与重载后看到的气泡一致。 */
 export function emitTurnStart(turnId: string, sessionId: string, history: Message[]): void {
+  // 新一轮开始：上一轮留下的下一步建议（含还在途的请求）作废。
+  cancelNextSuggestion(sessionId)
   // 已归档的对话开始新一轮（发消息 / 定时任务运行 / 后台任务通知）即移回列表：渲染层收到 turn_start
   // 会重拉列表，故须在发出前落盘。
   if (getSession(sessionId)?.archived) setSessionArchived(sessionId, false)
@@ -932,6 +935,21 @@ export async function runTurn(
       if (abortCauses.get(turnId) !== 'deleted') reportTaskAsk(session, endReason, replyText, replyError)
       else taskAsks.delete(sessionId)
     }
+    // 下一步建议：仅对桌面上正常结束、有可见回复的普通对话，在收尾后单独发一次轻量请求（不阻塞 done，
+    // 新回合开始 / 删除会话即取消，结果不进对话历史）。
+    if (
+      endReason === 'end_turn' &&
+      !fromRemote &&
+      !scheduled &&
+      !unattended &&
+      !isMember &&
+      !shuttingDown &&
+      !continued &&
+      // wakeForNotices / commitHandoffs 可能已接着起了下一轮（会话又忙起来）：那就不再为上一轮提建议。
+      !historyLocked(sessionId) &&
+      replyText.trim()
+    )
+      requestNextSuggestions({ sessionId, model: turnModel, messages: history })
   }
   const abortCause = abortCauses.get(turnId)
   abortCauses.delete(turnId)

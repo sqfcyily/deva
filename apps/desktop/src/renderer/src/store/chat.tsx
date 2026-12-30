@@ -492,6 +492,11 @@ interface ChatContextValue {
   ) => Promise<ResolveAutotaskResult>
   /** 当前会话的待办清单状态（输入框上方的进度胶囊 + 清单面板）。无进行中的清单时 active 为 null。 */
   todos: TodoState
+  /**
+   * 当前会话的下一步建议（空串 = 无）：回合正常结束后由主进程单独请求并推送，输入框以 ghost 提示展示，
+   * 按 Tab 采纳进输入框（不自动发送，不写进对话历史）。
+   */
+  suggestion: string
   /** 手动取消当前会话的清单（不再进行）：胶囊收起，下一条消息告知模型。回合进行中主进程不受理。 */
   cancelTodoList: () => void
   /**
@@ -1255,6 +1260,21 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
     setTodoStates(map)
   }, [])
 
+  // 各会话的下一步建议（键=sessionId）：只由主进程的 suggestions 事件更新（回合结束后单独请求补发；
+  // 新回合开始 / 用户发送 / 删除或改写历史时清除）。
+  const [suggestionStates, setSuggestionStates] = useState<Map<string, string>>(() => new Map())
+  const suggestionStatesRef = useRef(suggestionStates)
+  const setSuggestionState = useCallback((sid: string, text: string | null): void => {
+    const cur = suggestionStatesRef.current.get(sid) ?? ''
+    const next = text ?? ''
+    if (cur === next) return
+    const map = new Map(suggestionStatesRef.current)
+    if (next) map.set(sid, next)
+    else map.delete(sid)
+    suggestionStatesRef.current = map
+    setSuggestionStates(map)
+  }, [])
+
   // 各会话待送达的插入消息（键=sessionId）：只由主进程的 inserts 事件更新（插入 / 送达 / 撤回 / 回合结束都会推）。
   const [insertStates, setInsertStates] = useState<Map<string, PendingInsertInfo[]>>(() => new Map())
   const setInsertState = useCallback((sid: string, pending: PendingInsertInfo[]): void => {
@@ -1518,6 +1538,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       //（手机端 / 定时任务）当本地回合呈现：缓存着该会话就补用户气泡 + 空助手位并置流式；没缓存但正在看
       //（还在载入）→ 经 attachSession 接上；都不是 → 不建空壳，打开时由 attachSession 接上。
       if (ev.type === 'turn_start') {
+        setSuggestionState(sid, null) // 新一轮开始：上一轮的建议作废
         void refreshSessions() // 新会话 / 标题 / 排序
         if (localStreaming) return
         if (!bgStartedRef.current.has(sid)) bgStartedRef.current.set(sid, Date.now())
@@ -1542,6 +1563,13 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       // 没缓存的不必管——下次打开从磁盘重载，边车里已是终态。
       if (ev.type === 'card_resolved') {
         if (runtimesRef.current.has(sid)) patchCardBlocks(sid, (blocks) => resolveProposalCard(blocks, ev))
+        return
+      }
+
+      // 下一步建议同样是会话级的（回合结束后主进程单独补发，turnId 为空串）：不论是否正流式都记下，
+      // 当前会话的输入框据此显示 ghost 提示；空 / null = 清除。
+      if (ev.type === 'suggestions') {
+        setSuggestionState(sid, ev.text)
         return
       }
 
@@ -1924,6 +1952,8 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       const atts = attachments ?? []
       // 只挡「本会话」正在进行的回合——别的会话流式与否，都不影响此处发送（多对话并行的关键）。
       if ((!body && atts.length === 0) || runtimesRef.current.get(sid)?.streaming) return false
+      // 用户自己发了消息：上一轮的下一步建议随即收起。
+      setSuggestionState(sid, null)
 
       // 生效模型：优先「本对话已选」——绑定覆盖层的 model（刚在对话里切换、尚未落库）或已落库会话属性的
       // model，均为引用 `"pid:mid"`；解析不到（未选 / 已删除）再回落全局默认 activeModel。
@@ -2191,6 +2221,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       void (async () => {
         await window.deva.chat.deleteSession(id, projectPathRef.current)
         dropRuntime(id)
+        setSuggestionState(id, null)
         // 一并清掉该会话的绑定覆盖层（若有），避免残留。
         if (bindingsRef.current.has(id)) {
           const map = new Map(bindingsRef.current)
@@ -2260,6 +2291,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
         for (const id of ids) {
           await window.deva.chat.deleteSession(id, path)
           dropRuntime(id)
+          setSuggestionState(id, null)
         }
         // 一并清掉这些会话的绑定覆盖层（若有）。
         if (ids.some((id) => bindingsRef.current.has(id))) {
@@ -2287,6 +2319,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       const path = projectPathRef.current
       const dms = await window.deva.chat.deleteTurns(id, path, turnIndices)
       if (!dms) return false
+      setSuggestionState(id, null)
       if (sessionIdRef.current !== id) return true
       patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
       // updatedAt 变了 → 刷新左侧列表使排序即时更新（标题不重算，保持稳定）。
@@ -2303,6 +2336,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       if (runtimesRef.current.get(id)?.streaming) return false
       const dms = await window.deva.chat.clearContext(id)
       if (!dms) return false
+      setSuggestionState(id, null)
       if (sessionIdRef.current !== id) return true
       patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
       return true
@@ -2363,6 +2397,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       const path = projectPathRef.current
       const dms = await window.deva.chat.clearAllContext(id, path)
       if (!dms) return false
+      setSuggestionState(id, null)
       // 换到别的会话清了：它下次打开自然读到空历史，不必在此替换。
       if (sessionIdRef.current !== id) {
         void refreshSessions()
@@ -2380,6 +2415,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
     // 检查点回滚 / 撤销：与 deleteTurns 同形——主进程改写历史并重建展示气泡，此处就地替换并刷新列表排序。
     // 已切走但仍有活动态缓存的会话也要替换：selectSession 见缓存即直接呈现、不重载，不换就会显示旧历史。
     const applyRewound = async (id: string, dms: DisplayMessage[]): Promise<void> => {
+      setSuggestionState(id, null)
       if (sessionIdRef.current === id || runtimesRef.current.has(id))
         patchRuntime(id, (r) => ({ ...r, messages: displayToMessages(dms) }))
       const path = projectPathRef.current
@@ -2560,6 +2596,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       resolveProposal,
       resolveAutotask,
       todos: todoStates.get(currentSessionId) ?? EMPTY_TODOS,
+      suggestion: suggestionStates.get(currentSessionId) ?? '',
       cancelTodoList,
       stopSubagent,
       removeMember,
@@ -2578,6 +2615,8 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
     currentSessionId,
     todoStates,
     setTodoState,
+    suggestionStates,
+    setSuggestionState,
     insertStates,
     progressStates,
     messages,
@@ -2615,6 +2654,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       draftSession: value.draftSession,
       pendingCards: value.pendingCards,
       todos: value.todos,
+      suggestion: value.suggestion,
       pendingInserts: value.pendingInserts,
       memberProgress: value.memberProgress
     }),
@@ -2627,6 +2667,7 @@ export function ChatProvider({ children }: { children: ReactNode }): React.JSX.E
       value.draftSession,
       value.pendingCards,
       value.todos,
+      value.suggestion,
       value.pendingInserts,
       value.memberProgress
     ]

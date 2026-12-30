@@ -77,6 +77,7 @@ import {
   type RewindTurnStat
 } from './checkpoints'
 import { CLEAR_MARKER, isClearedMarker, isCompactionSummary, type CompactStatus } from './compaction'
+import { cancelNextSuggestion } from './next-suggestions'
 import { clearMarkerIndexAt } from './model-view'
 import { turnRanges, turnToolIds } from './chat-history'
 import {
@@ -494,6 +495,7 @@ function purgeSession(sessionId: string): void {
   // 结果却写不回已删除的对话。渲染层不必先发 abort——没打开过的对话它根本不知道回合 id。
   const turnId = busySessions.get(sessionId)
   if (turnId) abortTurn(turnId, 'deleted')
+  cancelNextSuggestion(sessionId)
   cancelBackground(sessionId)
   closeSessionPages(sessionId)
   deleteStoredSession(sessionId)

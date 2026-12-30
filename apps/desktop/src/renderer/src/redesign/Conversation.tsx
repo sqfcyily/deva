@@ -15,6 +15,7 @@ import {
   type SendAttachment,
   type SessionLiveState,
   type StreamStatus,
+  useChatState,
   useChatStream
 } from '../store/chat'
 import { hasUsableModel, useModels } from '../store/models'
@@ -117,6 +118,7 @@ export function Conversation({
   messages,
   streaming,
   streamStatus,
+  suggestion,
   focusRoot,
   onOpenProfile,
   onSend,
@@ -161,6 +163,8 @@ export function Conversation({
   messages: ChatMessage[]
   streaming: boolean
   streamStatus: StreamStatus
+  /** 当前会话的下一步建议（空串 = 无）：输入框显示 ghost 提示，Tab 采纳。 */
+  suggestion: string
   focusRoot: string | null
   onOpenProfile: (id: string) => void
   onSend: (text: string, attachments?: SendAttachment[]) => Promise<boolean>
@@ -1035,6 +1039,7 @@ export function Conversation({
           // 成员对话：技能按成员的设定来源角色过滤。
           roleId={memberView?.entry.meta.personaId}
           streaming={streaming}
+          suggestion={suggestion}
           focusRoot={focusRoot}
           onMount={onMount}
           onSend={stableSend}
@@ -1073,10 +1078,19 @@ export function Conversation({
  * 当前对话的对话流：自己订阅流式数据（消息 / 流式状态），外壳因此不必随流式输出每帧重渲染。
  */
 export function LiveConversation(
-  props: Omit<Parameters<typeof Conversation>[0], 'messages' | 'streaming' | 'streamStatus'>
+  props: Omit<Parameters<typeof Conversation>[0], 'messages' | 'streaming' | 'streamStatus' | 'suggestion'>
 ): React.JSX.Element {
   const { messages, streaming, streamStatus } = useChatStream()
-  return <Conversation {...props} messages={messages} streaming={streaming} streamStatus={streamStatus} />
+  const { suggestion } = useChatState()
+  return (
+    <Conversation
+      {...props}
+      messages={messages}
+      streaming={streaming}
+      streamStatus={streamStatus}
+      suggestion={suggestion}
+    />
+  )
 }
 
 /** 一条轮次索引项：turn 与 turnOf/groupTurns 同源的 0 基轮下标；text 已归一空白并限长。 */
