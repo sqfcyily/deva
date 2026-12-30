@@ -19,7 +19,7 @@
 | `providers[].name` | 服务商名称 |
 | `providers[].badge` | 徽标文案（默认「赞助商」） |
 | `providers[].description` | 引导卡简介 |
-| `providers[].logo` | Logo 路径（相对本目录，如 `logos/xxx.svg`；打包时会内联进客户端） |
+| `providers[].logo` | Logo 路径（相对本目录，如 `logos/xxx.svg`；不随安装包内置，客户端启动后经 `/sponsor/config.json` 从远端拉取） |
 | `providers[].accent` | 品牌色（如 `#006eff`） |
 | `providers[].adapter` | 接口协议：`openai` / `anthropic` / `responses` |
 | `providers[].apiHost` | 接口地址（必须 `https://`） |

@@ -7,10 +7,10 @@ export type SponsorAdapter = 'openai' | 'anthropic' | 'responses'
 
 /**
  * 赞助商内置中转站配置（最多 MAX_SPONSOR_PROVIDERS 个）。打包时从 sponsor/config.json 的 `providers`
- * （兼容旧 `provider`）生成默认集成配置；启动时先读上次成功拉取的本地缓存，再向远端验证一次
- * （不存在 / 过期隐藏并清缓存，网络失败沿用缓存或默认集成配置）。
- * logo：打包默认配置里为本地文件转成的 data URI；远端验证后由主进程拉取成 data URI
- * （渲染层 CSP 不允许远程图片）。
+ * （兼容旧 `provider`）生成默认集成配置（只含文案与地址，不含 Logo）；启动时先读上次成功拉取的本地缓存，
+ * 再向远端验证一次（不存在 / 过期隐藏并清缓存，网络失败沿用缓存或默认集成配置）。
+ * logo：不随包内置，远端验证后由主进程按远端配置里的 Logo 地址拉取成 data URI
+ * （渲染层 CSP 不允许远程图片）；拉取成功会随配置一起缓存，离线启动时用缓存里的 data URI。
  */
 export interface SponsorRelayConfig {
   id: string

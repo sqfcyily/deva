@@ -17,12 +17,14 @@ import { getDevaHome } from './config'
 /**
  * 赞助商内置中转站（最多 3 个）：打包时已把 sponsor/config.json 的服务商集成为默认配置（见
  * scripts/gen-sponsor-default.mjs 与 shared/sponsor-default.generated.ts），启动时界面直接显示。
+ * 打包内置配置只含文案与地址；Logo 不内置，统一在启动验证阶段从远端配置的 Logo 地址拉取。
  *
  * 每次启动验证一次远端 /sponsor/config.json：
  * · 拉取成功且 verified：
  *     - 远端不存在 provider / providers 为空 / active:false / 已过期 → providers=[]，界面隐藏并清除本地缓存；
  *     - 远端配置有效 → 使用远端配置（Logo 拉取成 data URI）并缓存到 DEVA_HOME/sponsor-cache.json。
- * · 网络失败 / 请求失败 / 返回非 JSON → 不覆盖当前配置：先用本地缓存，没有缓存则沿用打包内置配置。
+ * · 网络失败 / 请求失败 / 返回非 JSON → 不覆盖当前配置：先用本地缓存，没有缓存则沿用打包内置配置
+ *   （内置配置不含 Logo，界面按无 Logo 降级显示）。
  *
  * 开发模式本地测试：在 DEVA_HOME 放一个 sponsor-config.local.json（结构与 sponsor/config.json 相同，
  * providers 数组最多 3 项，logo 可用相对此文件的路径或 data URI），启动时直接使用它、不请求远端；
