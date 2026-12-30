@@ -48,11 +48,13 @@ export const MEMORY_TOOL_SPECS: ToolSpec[] = [
   {
     name: 'memory_write',
     description:
-      '写入或更新一条长期记忆。每条有类型 type、一句话标题 title 和正文 body。' +
+      '写入或更新一条长期记忆。每条有类型 type、一句话标题 title 和正文 body（索引只列标题，正文是详细信息）。' +
       'type：user = 用户的身份、职责、熟悉什么、偏好；feedback = 用户纠正过或确认过的做事方式（正文先写规则，再写「原因：」「何时适用：」各一行）；' +
-      'project = 代码和文档里看不出来的进行中工作、决定、截止日期（日期写具体日期）；reference = 外部资料、工具在哪、做什么用。' +
+      'project = 代码和文档里看不出来的项目专属事实、决定与约束（日期写具体日期）；reference = 外部资料、工具在哪、做什么用；' +
+      'progress = 当前推进中的工作、下一步与卡点（每个作用域只有一条，细节都写进这一条的正文；不带 id 写入会自动更新已有那条，新增时 title 可省略，更新前先 memory_read 读出旧正文并合并，不要丢未完成事项）。' +
       'scope：global = 用户本人、对所有角色都适用；role = 你这个角色做自己这类工作的经验；project = 只在当前工作区有用（须已挂载工作区）。' +
-      '不带 id 为新增（type、title 必填）；带已有 id 为更新，省略的字段保持原值，scope 可省略（按 id 前缀定位：m_ 全局、r_ 角色、p_ 项目）。同一主题请带 id 更新，不要重复新增。' +
+      '不带 id 为新增（type、title 必填，progress 的 title 可省略；progress 已有则自动更新那一条）；带已有 id 为更新，省略的字段保持原值，scope 可省略（按 id 前缀定位：m_ 全局、r_ 角色、p_ 项目）。' +
+      '系统强制校验的规范：每个作用域内标题唯一（同标题新增会被拒并返回已有 id）；progress 每层只有一条（写入自动落到已有一条，模型误写 project + 进度固定标题也会归并）；条数 / 索引超限时自动归纳；标题或正文超长直接拒绝。' +
       '**必须**在写本轮最终回复之前调用（先记再回复，回复里顺带告知），严禁写完回复再补记——回复之后的调用会让整段回复被界面收进过程里。' +
       `标题 ≤${MEMORY_TITLE_MAX} 字，正文 ≤${MEMORY_BODY_MAX} 字；不得记录密码、密钥等敏感信息或一次性任务细节。写满时系统会先自动归纳旧条目再写入，结果里会说明。` +
       '请始终用本工具写入记忆（会做去重与上限校验），不要用 write_file 等直接改记忆文件。',
@@ -65,11 +67,14 @@ export const MEMORY_TOOL_SPECS: ToolSpec[] = [
           enum: [...SCOPES],
           description: '写到哪一层：global / role / project。新增时省略即 global（项目成员为 project）；带 id 更新时可省略。'
         },
-        type: { type: 'string', enum: [...MEMORY_TYPES], description: '类型：user / feedback / project / reference。新增时必填。' },
-        title: { type: 'string', description: `一句话标题（≤${MEMORY_TITLE_MAX} 字），只看标题就能判断与什么任务相关。新增时必填。` },
+        type: { type: 'string', enum: [...MEMORY_TYPES], description: '类型：user / feedback / project / reference / progress。新增时必填。' },
+        title: {
+          type: 'string',
+          description: `一句话标题（≤${MEMORY_TITLE_MAX} 字），只看标题就能判断与什么任务相关。新增时必填（progress 可省略，默认「项目进展」）。`
+        },
         body: {
           type: 'string',
-          description: '正文：事实或规则；feedback / project 类再写「原因：」「何时适用：」各一行。'
+          description: `正文（≤${MEMORY_BODY_MAX} 字）：事实或规则；feedback / project 类再写「原因：」「何时适用：」各一行；progress 写当前各项进度与待办的完整正文。`
         }
       }
     }
@@ -213,10 +218,12 @@ export async function memoryWriteTool(a: Record<string, unknown>, ctx: ToolConte
       isError: true
     }
   // 本结果即告知：挂上记录，记忆索引折叠时视这条为已告知，不再随后重复附带。
-  const verb = r.created ? '已记住' : id ? '已更新记忆' : '该记忆已存在'
+  // progress 不带 id 写入时也会更新已有那条，同样算更新而不是「已存在」。
+  const updated = !r.created && (!!id || r.entry.type === 'progress')
+  const verb = r.created ? '已记住' : updated ? '已更新记忆' : '该记忆已存在'
   return {
     content: `${note}${verb}（${layerName(kind, access, ctx)}）：${formatMemoryLine(r.entry)}`,
-    summary: writeSummary(c ? '已归纳并记住' : r.created ? '已记住' : id ? '已更新' : '已存在', a.title, r.entry.title),
+    summary: writeSummary(c ? '已归纳并记住' : r.created ? '已记住' : updated ? '已更新' : '已存在', a.title, r.entry.title),
     listing: memoryWrittenRecord(r.entry)
   }
 }

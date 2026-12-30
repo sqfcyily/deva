@@ -84,7 +84,15 @@ export function ProfilePanel({ onClose }: { onClose: () => void }): React.JSX.El
           </button>
         </div>
         {detail ? (
-          <MemoryDetail key={detail.id} entry={detail} onClose={closeDetail} onChanged={apply} />
+          <MemoryDetail
+            key={detail.id}
+            entry={detail}
+            maxBody={mem?.maxBody}
+            maxEntries={mem?.maxEntries}
+            budget={mem?.budget}
+            onClose={closeDetail}
+            onChanged={apply}
+          />
         ) : (
           <div className="cf-editor">
             {editingAvatar ? (

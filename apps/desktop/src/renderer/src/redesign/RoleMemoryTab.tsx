@@ -44,6 +44,9 @@ export function RoleMemoryList({ personaId, list }: { personaId: string; list: M
               key={open.id}
               entry={open}
               scope={{ personaId }}
+              maxBody={list.mem?.maxBody}
+              maxEntries={list.mem?.maxEntries}
+              budget={list.mem?.budget}
               onClose={close}
               onChanged={list.apply}
             />

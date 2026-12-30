@@ -1,7 +1,8 @@
 import { ipcMain } from 'electron'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { createHash, randomBytes } from 'node:crypto'
 import { dirname, join } from 'path'
+import { writeFileAtomic } from './atomic-write'
 import { getDevaHome } from './config'
 
 /**
@@ -12,20 +13,23 @@ import { getDevaHome } from './config'
  * - **project**（项目记忆）：`<DEVA_HOME>/projects/<key>/memory.json`，按工作区隔离的私有经验与进展，不入版本库。
  *   key = 工作区真实路径（realpath）规整后 sha1 前 24 位。团队共享的约定仍归 AGENTS.md。
  *
- * 每条记忆有类型（user 用户 / feedback 做事方式 / project 进展 / reference 资料）、一句话标题和多行正文。
+ * 每条记忆有类型（user 用户 / feedback 做事方式 / project 项目 / reference 资料 / progress 进度）、一句话标题和多行正文。
  * 随消息下发的是标题索引（做事方式类附正文，见 listing.ts），其余正文由模型用 memory_read 按 id 读取——记忆再多
  * 也只占索引的上下文。上限按索引行计：条数与索引总字数两重上限，各层独立；模型写入撞上限时先自动归纳
  * （memory-consolidate.ts）。
+ *
+ * 进度（progress）每个作用域只保留一条：当前进度、待办与卡点都写进这一条的正文，有新进展时更新这一条，
+ * 不再为每条进展各记一条（避免进度条目挤占索引）。不带 id 写入 progress 时自动定位到已有的那一条。
  *
  * 旧版（v1，每条一句话 content）读到时自动转换：先备份原文件，标题取原文第一句、正文保留原文、类型暂记为 user，
  * 并标记待整理，由下一轮对话用当轮模型补上类型与标题（memory-tidy.ts）。
  *
  * 由模型经 memory_read / memory_write / memory_delete 读写（memory-tools.ts），用户经 `memory:*` IPC 在面板里查看、
- * 修改、删除；两边同一套校验。主进程单线程 + 同步读改写，多会话并行写入不会交错；写入走临时文件 + rename。
+ * 修改、删除；两边同一套校验。主进程单线程 + 同步读改写，多会话并行写入不会交错；写盘走 writeFileAtomic。
  */
 
-export type MemoryType = 'user' | 'feedback' | 'project' | 'reference'
-export const MEMORY_TYPES: readonly MemoryType[] = ['user', 'feedback', 'project', 'reference']
+export type MemoryType = 'user' | 'feedback' | 'project' | 'reference' | 'progress'
+export const MEMORY_TYPES: readonly MemoryType[] = ['user', 'feedback', 'project', 'reference', 'progress']
 
 export interface MemoryEntry {
   /** 稳定短 id（全局 m_ / 角色 r_ / 项目 p_ + 8 位十六进制），供读取正文、更新、删除引用。 */
@@ -61,15 +65,15 @@ export interface MemoryAccess {
   project: 'rw' | 'ro'
 }
 
-/** 标题、正文字数上限（各层共用）。 */
+/** 标题、正文字数上限（各层共用）。正文只在 memory_read 时下发，放宽以便进度条目容纳更多细节。 */
 export const MEMORY_TITLE_MAX = 60
-export const MEMORY_BODY_MAX = 1500
+export const MEMORY_BODY_MAX = 6000
 /** 全局与每个角色：条数 / 索引总字数上限。 */
-export const MEMORY_MAX_ENTRIES = 100
-export const MEMORY_INDEX_BUDGET = 4000
-/** 每个项目：条数 / 索引总字数上限。 */
-export const PROJECT_MEMORY_MAX_ENTRIES = 60
-export const PROJECT_MEMORY_INDEX_BUDGET = 3000
+export const MEMORY_MAX_ENTRIES = 120
+export const MEMORY_INDEX_BUDGET = 8000
+/** 每个项目：条数 / 索引总字数上限（对齐 Claude Code 的索引容量，按标题行计约 130~160 条）。 */
+export const PROJECT_MEMORY_MAX_ENTRIES = 100
+export const PROJECT_MEMORY_INDEX_BUDGET = 10000
 
 interface Limits {
   maxEntries: number
@@ -116,7 +120,7 @@ export function memoryPath(scope: MemoryScope): string {
   return join(getDevaHome(), 'memory.json')
 }
 
-const TYPE_LABEL: Record<MemoryType, string> = { user: '用户', feedback: '做事方式', project: '进展', reference: '资料' }
+const TYPE_LABEL: Record<MemoryType, string> = { user: '用户', feedback: '做事方式', project: '项目', reference: '资料', progress: '进度' }
 
 /** 给模型看的类型名（界面另有自己的叫法，见 i18n）。 */
 export function memoryTypeLabel(t: MemoryType): string {
@@ -129,6 +133,23 @@ export function isMemoryType(v: unknown): v is MemoryType {
 
 export function scopeLabel(scope: MemoryScope): string {
   return scope.kind === 'project' ? '项目记忆' : scope.kind === 'role' ? '角色记忆' : '全局记忆'
+}
+
+/** 进度条目的默认标题（每层仅一条，标题固定可预期）。 */
+export function progressEntryTitle(scope: MemoryScope): string {
+  return scope.kind === 'project' ? '项目进展' : '当前进度'
+}
+
+/** 进度条目的固定 id（新建时使用；已有进度条目沿用原 id，兼容手动/旧数据）。 */
+export function progressEntryId(scope: MemoryScope): string {
+  const prefix = scope.kind === 'project' ? 'p_' : scope.kind === 'role' ? 'r_' : 'm_'
+  return `${prefix}progress`
+}
+
+/** 是否是进度条目的典型标题（即使模型误用了 project 类型，也归到唯一的那条 progress）。 */
+export function isProgressTitle(title: string): boolean {
+  const t = normalizeTitle(title).toLowerCase()
+  return t === '项目进展' || t === '当前进度' || t === '项目进度' || /^(进展|进度)\s*[·:：\-]/.test(t)
 }
 
 /** 规整标题：单行、去首尾空白。 */
@@ -233,7 +254,6 @@ function readMemoryFile(scope: MemoryScope): MemoryFile {
 function writeMemoryFile(scope: MemoryScope, file: MemoryFile): void {
   const p = memoryPath(scope)
   mkdirSync(dirname(p), { recursive: true })
-  const tmp = `${p}.tmp`
   // 项目 / 角色记忆顺带记下来源：只为人工排查「这个文件是谁的」，读取时不依赖它。
   const body = {
     version: 2,
@@ -242,8 +262,7 @@ function writeMemoryFile(scope: MemoryScope, file: MemoryFile): void {
     ...(file.tidyTries ? { tidyTries: file.tidyTries } : {}),
     entries: file.entries
   }
-  writeFileSync(tmp, JSON.stringify(body, null, 2), 'utf8')
-  renameSync(tmp, p)
+  writeFileAtomic(p, JSON.stringify(body, null, 2))
 }
 
 /** 读取某作用域的全部记忆（按创建先后）。文件不存在 / 损坏视为空，绝不抛错。 */
@@ -308,17 +327,35 @@ export function writeMemory(input: MemoryInput, id?: string, scope: MemoryScope 
   const lim = memoryLimits(scope)
   const file = readMemoryFile(scope)
   const entries = file.entries
-  const hit = id ? entries.find((e) => e.id === id) : undefined
+  let hit = id ? entries.find((e) => e.id === id) : undefined
   if (id && !hit)
     return {
       ok: false,
       code: 'notFound',
       error: `${scopeLabel(scope)}中不存在 id 为 ${id} 的记忆（可先用 memory_read 查看现有记忆）`
     }
-  const type = input.type ?? hit?.type
+  // 规范（代码强制）：progress 每层只有一条。
+  // - 不指定 id 且目标是 progress：自动落到已有那条（没有才新建）。
+  // - 模型误把进度写成 project 类型、标题是「项目进展 / 进展 · …」等：同样归到 progress。
+  const rawTitle = input.title !== undefined ? normalizeTitle(input.title) : (hit?.title ?? '')
+  let requestedType = input.type ?? hit?.type
+  if (!id && requestedType === 'project' && rawTitle && isProgressTitle(rawTitle)) requestedType = 'progress'
+  if (!id && requestedType === 'progress') hit = entries.find((e) => e.type === 'progress')
+  // 把别的条目改成 progress 时，若已有另一条进度则拒绝，避免出现两条。
+  if (hit && hit.type !== 'progress' && requestedType === 'progress') {
+    const other = entries.find((e) => e.type === 'progress' && e.id !== hit.id)
+    if (other)
+      return {
+        ok: false,
+        code: 'duplicate',
+        error: `已有进度条目（id=${other.id}）：请带它的 id 更新同一条，进度都写进它的正文`
+      }
+  }
+  const type = requestedType
   if (!type || !isMemoryType(type))
-    return { ok: false, code: 'badType', error: '缺少有效的类型 type（user / feedback / project / reference）' }
-  const title = input.title !== undefined ? normalizeTitle(input.title) : (hit?.title ?? '')
+    return { ok: false, code: 'badType', error: `缺少有效的类型 type（${MEMORY_TYPES.join(' / ')}）` }
+  let title = rawTitle
+  if (!title && type === 'progress') title = progressEntryTitle(scope)
   const body = input.body !== undefined ? normalizeBody(input.body) : (hit?.body ?? '')
   if (!title) return { ok: false, code: 'empty', error: '记忆标题为空' }
   if (title.length > MEMORY_TITLE_MAX)
@@ -331,7 +368,7 @@ export function writeMemory(input: MemoryInput, id?: string, scope: MemoryScope 
     return { ok: false, code: 'tooLong', error: `正文过长（${body.length} 字，上限 ${MEMORY_BODY_MAX}）：请精简` }
   // 同层里标题相同 = 同一主题：新增时内容也一样视为已记住，不一样则提示带 id 更新；更新时撞上别的条目也拒。
   const key = title.toLowerCase()
-  const twin = entries.find((e) => e.id !== id && e.title.toLowerCase() === key)
+  const twin = entries.find((e) => e.id !== hit?.id && e.title.toLowerCase() === key)
   if (twin) {
     if (!hit && twin.body === body && twin.type === type) return { ok: true, entry: twin, created: false }
     return {
@@ -356,7 +393,9 @@ export function writeMemory(input: MemoryInput, id?: string, scope: MemoryScope 
       code: 'full',
       error: `${scopeLabel(scope)}已满（上限 ${lim.maxEntries} 条）：请先用 memory_delete 删除过时条目，或用 memory_write 带 id 合并相近条目`
     }
-  const entry: MemoryEntry = { id: newMemoryId(scope, entries), type, title, body, createdAt: now, updatedAt: now }
+  const fixedId = type === 'progress' ? progressEntryId(scope) : ''
+  const entryId = fixedId && !entries.some((e) => e.id === fixedId) ? fixedId : newMemoryId(scope, entries)
+  const entry: MemoryEntry = { id: entryId, type, title, body, createdAt: now, updatedAt: now }
   const used = memoryUsage(entries) + formatMemoryLine(entry).length
   if (used > lim.budget) return budgetError(scope, used)
   entries.push(entry)

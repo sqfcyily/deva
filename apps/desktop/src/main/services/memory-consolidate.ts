@@ -16,6 +16,7 @@ import {
   newMemoryId,
   normalizeBody,
   normalizeTitle,
+  progressEntryTitle,
   replaceMemories,
   scopeLabel,
   writeMemory,
@@ -32,14 +33,13 @@ import {
  *（规则借鉴 Claude Code 后台整理记忆的做法：同主题合并、新的取代矛盾的旧的、删过时与一次性的、相对日期换成
  * 具体日期），压到上限的七成左右，再照常写入新条目。新条目原文由 writeMemory 保存，不经模型改写。
  *
- * 安全：归纳前把当时的全部条目备份到记忆文件同目录的 memory-backups/（保留最近 5 份）；模型输出解析不了、
- * 有条目超长、或归纳后仍放不下新条目，一律放弃归纳、退回原来的拒写，记忆文件不动。
+ * 容错：归纳前把当时的全部条目备份到记忆文件同目录的 memory-backups/（保留最近 5 份）。模型输出解析不了、
+ * 或归纳后仍放不下新条目，才放弃归纳、退回原来的拒写，记忆文件不动；轻微超长的标题 / 正文截断后照用，
+ * 第二次重试会把上次不合格的原因告诉模型。
  */
 
 /** 归纳后的目标用量：上限的七成，留出余量，免得之后每写一条都要再归纳一次。 */
 const TARGET_RATIO = 0.7
-/** 验收线：写入新条目后条数与字数都须低于上限的九成，否则视为没归纳到位（重试，仍不行就按原样拒写）。 */
-const ACCEPT_RATIO = 0.9
 const TIMEOUT_MS = 90_000
 const MAX_TOKENS = 8192
 const ATTEMPTS = 2
@@ -101,10 +101,11 @@ async function run(
 ): Promise<ConsolidateResult> {
   const before = listMemories(scope)
   if (before.length === 0) return { ok: false, reason: '没有可归纳的条目' }
-  const { system, user } = buildPrompt(scope, before, incoming, replacing)
   let reason = ''
   for (let i = 0; i < ATTEMPTS; i++) {
     if (signal?.aborted) return { ok: false, reason: '已中止' }
+    // 上一次若因输出不合格失败，把原因一并告诉模型，第二次照同一方式重试往往仍不合格。
+    const { system, user } = buildPrompt(scope, before, incoming, replacing, i > 0 ? reason : '')
     let text: string
     try {
       text = await askMemoryModel(model, system, user, signal)
@@ -134,27 +135,29 @@ function buildPrompt(
   scope: MemoryScope,
   entries: MemoryEntry[],
   incoming: MemoryInput,
-  replacing: string | undefined
+  replacing: string | undefined,
+  lastFailure = ''
 ): { system: string; user: string } {
   const lim = memoryLimits(scope)
   const targetChars = Math.floor(lim.budget * TARGET_RATIO)
   const targetCount = Math.floor(lim.maxEntries * TARGET_RATIO)
   const system = [
     '你负责整理用户的长期记忆。记忆已经写满，请在不丢失有用信息的前提下把它归纳精简，给即将写入的新记忆腾出空间。',
-    '每条记忆有类型（user 用户 / feedback 做事方式 / project 进展 / reference 资料）、一句话标题和正文。',
+    '每条记忆有类型（user 用户 / feedback 做事方式 / project 项目 / reference 资料 / progress 进度）、一句话标题和正文。',
     '',
     '规则：',
     `1. 同一主题的多条合并成一条。标题一句话，不超过 ${MEMORY_TITLE_MAX} 字；正文不超过 ${MEMORY_BODY_MAX} 字。`,
     '2. 前后矛盾的以更新日期较新的为准，删掉被取代的旧条目。',
     '3. 与「即将写入的新记忆」重复、或被它取代的旧条目直接删除。新记忆会另行原样保存，不要把它写进结果。',
     '4. 删除一次性的任务细节、已经结束的进展和明显过时的内容。',
-    '5. 做事方式类（用户纠正过、确认过的做法）和明确表达过的偏好优先保留，正文里的「原因」「何时适用」不要删。',
-    '6. 只能合并、精简、删除，不得编造原文没有的信息。「昨天」「上周」这类相对时间，按该条的更新日期换成具体日期。',
-    '7. 保持原条目的语言。',
-    `8. 结果的索引总长不超过 ${targetChars} 字、不超过 ${targetCount} 条（每条按「- [id] 类型 · 标题」一行计，正文不计）。`,
+    `5. progress（进度）每个作用域只保留一条：把分散的进度类条目合并成一条 type=progress、标题「${progressEntryTitle(scope)}」的条目，未完成事项、下一步与关键日期留在正文里。`,
+    '6. 做事方式类（用户纠正过、确认过的做法）和明确表达过的偏好优先保留，正文里的「原因」「何时适用」不要删。',
+    '7. 只能合并、精简、删除，不得编造原文没有的信息。「昨天」「上周」这类相对时间，按该条的更新日期换成具体日期。',
+    '8. 保持原条目的语言。',
+    `9. 结果的索引总长不超过 ${targetChars} 字、不超过 ${targetCount} 条（每条按「- [id] 类型 · 标题」一行计，正文不计）。`,
     '',
     '只输出 JSON，不要任何其他文字：',
-    '{"entries":[{"id":"原条目 id 或 null","type":"user|feedback|project|reference","title":"…","body":"…"}]}',
+    '{"entries":[{"id":"原条目 id 或 null","type":"user|feedback|project|reference|progress","title":"…","body":"…"}]}',
     '保留或由旧条目改写、合并而来的条目，id 填它所来自的旧条目 id（合并时填其中更新日期最早的那条）；无法对应到旧条目的填 null。'
   ].join('\n')
   const day = (t: number): string => (t > 0 ? new Date(t).toISOString().slice(0, 10) : '日期不详')
@@ -165,7 +168,8 @@ function buildPrompt(
     ...entries.map((e) => `- [${e.id}]（更新于 ${day(e.updatedAt)}）${show(e)}`),
     '',
     replacing ? `即将写入的新记忆（将改写 [${replacing}] 的原内容）：` : '即将写入的新记忆：',
-    show(incoming)
+    show(incoming),
+    ...(lastFailure ? ['', `注意：上一次输出不合格（${lastFailure}），请严格按要求重新输出 JSON。`] : [])
   ].join('\n')
   return { system, user }
 }
@@ -238,28 +242,49 @@ function parseEntries(
   const out: MemoryEntry[] = []
   const now = Date.now()
   const incomingTitle = normalizeTitle(incoming.title ?? '').toLowerCase()
+  let progressAt = -1
   for (const item of list) {
     const o = (item ?? {}) as Record<string, unknown>
-    const title = normalizeTitle(typeof o.title === 'string' ? o.title : '')
-    const body = normalizeBody(typeof o.body === 'string' ? o.body : '')
-    if (!title || title.toLowerCase() === incomingTitle) continue
-    if (title.length > MEMORY_TITLE_MAX || body.length > MEMORY_BODY_MAX)
-      return { ok: false, reason: '归纳后有条目超长' }
-    if (out.some((e) => e.title.toLowerCase() === title.toLowerCase())) continue
     const old = typeof o.id === 'string' && !used.has(o.id) ? byId.get(o.id) : undefined
     const type = isMemoryType(o.type) ? o.type : (old?.type ?? 'user')
+    let title = normalizeTitle(typeof o.title === 'string' ? o.title : '')
+    if (!title && type === 'progress') title = old?.title || progressEntryTitle(scope)
+    let body = normalizeBody(typeof o.body === 'string' ? o.body : '')
+    if (!title || title.toLowerCase() === incomingTitle) continue
+    // 模型偶尔超长：截断后照用，比整次归纳作废（写入失败）更好。
+    if (title.length > MEMORY_TITLE_MAX) title = `${title.slice(0, MEMORY_TITLE_MAX - 1)}…`
+    if (body.length > MEMORY_BODY_MAX) body = `${body.slice(0, MEMORY_BODY_MAX - 1)}…`
+    // 进度条目只保留一条：模型若给出多条，把正文合并进第一条。
+    if (type === 'progress' && progressAt >= 0) {
+      const cur = out[progressAt]
+      const merged = normalizeBody([cur.body, body].filter(Boolean).join('\n\n'))
+      out[progressAt] = {
+        ...cur,
+        body: merged.length > MEMORY_BODY_MAX ? `${merged.slice(0, MEMORY_BODY_MAX - 1)}…` : merged,
+        updatedAt: now
+      }
+      if (old) used.add(old.id)
+      continue
+    }
+    if (out.some((e) => e.title.toLowerCase() === title.toLowerCase())) continue
     if (old) {
       used.add(old.id)
       const same = old.title === title && old.body === body && old.type === type
-      out.push(same ? old : { ...old, type, title, body, updatedAt: now })
+      const entry = same ? old : { ...old, type, title, body, updatedAt: now }
+      if (type === 'progress') progressAt = out.length
+      out.push(entry)
     } else {
+      if (type === 'progress') progressAt = out.length
       out.push({ id: newMemoryId(scope, [...before, ...out]), type, title, body, createdAt: now, updatedAt: now })
     }
   }
-  // 写入新条目后仍须低于上限的九成：只删一两条就交差，下一次写入马上又要归纳，白花调用。
+  // 只要求归纳结果 + 即将写入的新条目放得下（不再额外卡九成）：能放下就写入，避免白跑一次归纳还失败。
   const room = formatMemoryLine({ id: 'x_00000000', type: incoming.type ?? 'user', title: incoming.title ?? '' }).length
-  if (out.length + 1 > lim.maxEntries * ACCEPT_RATIO || memoryUsage(out) + room > lim.budget * ACCEPT_RATIO)
-    return { ok: false, reason: '归纳后仍接近上限' }
+  if (out.length + 1 > lim.maxEntries || memoryUsage(out) + room > lim.budget)
+    return {
+      ok: false,
+      reason: `归纳后仍放不下新条目（结果 ${out.length} 条 / 索引 ${memoryUsage(out)} 字，上限 ${lim.maxEntries} 条 / ${lim.budget} 字）`
+    }
   return { ok: true, entries: out }
 }
 

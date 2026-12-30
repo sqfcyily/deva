@@ -285,8 +285,8 @@ export interface UserProfile {
   avatarImage: string
 }
 
-/** 记忆类型：user 用户 / feedback 做事方式 / project 进展 / reference 资料（与 services/memory.ts 对齐）。 */
-export type MemoryType = 'user' | 'feedback' | 'project' | 'reference'
+/** 记忆类型：user 用户 / feedback 做事方式 / project 项目 / reference 资料 / progress 进度（与 services/memory.ts 对齐）。 */
+export type MemoryType = 'user' | 'feedback' | 'project' | 'reference' | 'progress'
 /** 记忆条目（全局 / 角色 / 项目共用，与 services/memory.ts 对齐）。 */
 export interface MemoryEntry {
   id: string

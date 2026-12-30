@@ -17,12 +17,19 @@ import './memory-detail.css'
 export function MemoryDetail({
   entry,
   scope,
+  maxBody = 6000,
+  maxEntries = 120,
+  budget = 8000,
   onClose,
   onChanged
 }: {
   entry: MemoryEntry
   /** 记忆所在的层：省略 = 全局；`{ personaId }` = 角色记忆。 */
   scope?: MemoryScopeArg
+  /** 正文长度上限（来自快照的 maxBody，与服务端校验一致）。 */
+  maxBody?: number
+  maxEntries?: number
+  budget?: number
   onClose: () => void
   /** 改动或删除之后：带最新快照；省略 = 列表需要重新读取（如条目已被别处删掉）。 */
   onChanged: (snapshot?: MemorySnapshot) => void
@@ -86,7 +93,7 @@ export function MemoryDetail({
       <textarea
         className="cf-memdetail__body"
         value={body}
-        maxLength={1500}
+        maxLength={maxBody}
         placeholder={t('cf.memBody')}
         aria-label={t('cf.memBody')}
         onChange={(e) => {
@@ -94,7 +101,11 @@ export function MemoryDetail({
           setError(null)
         }}
       />
-      {error && <div className="cf-me__err">{fill(t(`cf.profile.err.${error}`), { max: 60, entries: 100, budget: 4000 })}</div>}
+      {error && (
+        <div className="cf-me__err">
+          {fill(t(`cf.profile.err.${error}`), { max: 60, bodyMax: maxBody, entries: maxEntries, budget })}
+        </div>
+      )}
       <div className="cf-editor__actions">
         <button type="button" className="cf-memdetail__del" disabled={pending} onClick={() => void remove()}>
           <Trash2 size={14} />

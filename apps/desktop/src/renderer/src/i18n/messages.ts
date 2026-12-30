@@ -1496,7 +1496,7 @@ const zhCN: MessageTree = {
       memClearConfirm: '确定清空全部记忆吗？Deva 将忘记关于你的所有习惯与偏好，此操作不可撤销。',
       err: {
         empty: '标题不能为空',
-        tooLong: '标题最多 {max} 字，请精简成一句话',
+        tooLong: '标题最多 {max} 字、正文最多 {bodyMax} 字，请精简',
         full: '记忆已达 {entries} 条上限，请先删除或合并旧条目',
         budget: '记忆标题总量已达 {budget} 字上限，请先精简、合并或删除旧条目',
         notFound: '该记忆已不存在（可能刚被删除），列表已刷新',
@@ -3083,7 +3083,7 @@ const en: MessageTree = {
         'Clear all memories? Deva will forget all your habits and preferences. This cannot be undone.',
       err: {
         empty: 'Title cannot be empty',
-        tooLong: 'Titles are limited to {max} characters — keep it to one sentence',
+        tooLong: 'Title is limited to {max} characters and body to {bodyMax} — please shorten',
         full: 'Memory is full ({entries} entries). Delete or merge old entries first',
         budget: 'Memory has reached its {budget}-character limit. Trim, merge or delete old entries first',
         notFound: 'This memory no longer exists (it may have just been deleted); list refreshed',

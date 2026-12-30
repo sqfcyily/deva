@@ -48,10 +48,10 @@ async function tidy(scope: MemoryScope, model: CompactModelConfig, tries: number
   const system = [
     '你负责把用户旧版的长期记忆整理成新格式。旧版每条只有一句话；新版每条有类型和一句话标题，原文会原样保留为正文，你不用改写原文。',
     '',
-    '类型（四选一）：',
+    '类型（四选一，不要用 progress）：',
     '- user：用户本人的身份、职责、熟悉什么、偏好。',
     '- feedback：用户纠正过或确认过的做事方式（规则、要求、「做法 + 原因」）。',
-    '- project：进行中的工作、决定、截止日期。',
+    '- project：项目专属的事实、决定、约束与踩坑。',
     '- reference：外部资料或工具在哪、怎么用（网址、路径、看板、本机工具）。',
     '',
     `标题：一句话概括这条记忆，不超过 ${Math.min(40, MEMORY_TITLE_MAX)} 字，只看标题就能判断它和什么任务相关；保持原文的语言；不得编造原文没有的信息。`,
@@ -92,7 +92,8 @@ function apply(before: MemoryEntry[], list: unknown[]): MemoryEntry[] | null {
     if (okTitle) titles.add(key)
     out.set(old.id, {
       ...old,
-      type: isMemoryType(o.type) ? o.type : old.type,
+      // 旧版一句话没有进度细节，即使模型给了 progress 也按 project 存，避免出现多条进度。
+      type: isMemoryType(o.type) ? (o.type === 'progress' ? 'project' : o.type) : old.type,
       title: okTitle ? title : old.title
     })
   }
