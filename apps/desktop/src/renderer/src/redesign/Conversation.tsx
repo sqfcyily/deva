@@ -135,6 +135,7 @@ export function Conversation({
   onDeleteClear,
   onDeleteTurns,
   onClearContext,
+  onOutline,
   archived,
   onUnarchive,
   attention,
@@ -190,6 +191,8 @@ export function Conversation({
   onDeleteTurns: (turnIndices: number[]) => Promise<boolean>
   /** 全部清除：清空这段对话的全部上下文（含破坏性确认）。 */
   onClearContext: () => void
+  /** 整理当前对话的纲要（输入框 /outline）。 */
+  onOutline: () => void
   /** 当前对话已归档：标题栏显示「已归档」与「移回对话列表」。 */
   archived: boolean
   onUnarchive: () => void
@@ -694,6 +697,7 @@ export function Conversation({
   const stableSend = useStableCallback(handleSend)
   const stableJump = useStableCallback(jumpToLatest)
   const stableRewind = useStableCallback((): boolean => openRewind())
+  const stableOutline = useStableCallback(onOutline)
 
   // 底部工作状态行。本轮已有「工作过程」折叠条时，常规的「正在做什么 + 计时」已在折叠条里，只剩等待作答 /
   // 重连 / 压缩这些特殊状态；它们放进这条消息的末尾，紧跟步骤与卡片——放在消息列表下面的话，进行中消息底部
@@ -1047,6 +1051,7 @@ export function Conversation({
           showJump={!atBottom && messages.length > 0}
           onJump={stableJump}
           onRewind={stableRewind}
+          onOutline={stableOutline}
           prefill={prefill}
           onPrefillConsumed={onPrefillConsumed}
         />

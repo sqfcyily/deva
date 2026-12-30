@@ -15,6 +15,7 @@ import { registerSecretsIpc } from './services/secrets'
 import { registerProviderIpc } from './services/provider'
 import { registerSponsorIpc } from './services/sponsor'
 import { hasActiveTurns, registerChatIpc, settleActiveTurns } from './services/chat'
+import { registerSessionSearchIpc } from './services/session-search-ipc'
 import { registerContextUsageIpc } from './services/context-usage'
 import { registerReadSyncIpc } from './services/read-sync'
 import { listSessions } from './services/chat-store'
@@ -421,6 +422,8 @@ if (!app.requestSingleInstanceLock()) {
 
   // 会话编排（Agent 主循环：流式 → 工具 → 权限 → 回灌）
   registerChatIpc(() => mainWindow)
+  // 对话搜索与会话纲要（左侧列表搜索、归档整理）
+  registerSessionSearchIpc()
   // 上下文占用（输入框模型面板）：订阅会话总线记下回合中的读数，须在 chat 之后。
   registerContextUsageIpc()
   registerReadSyncIpc(() => mainWindow)

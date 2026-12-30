@@ -26,6 +26,8 @@ import type {
 import { ipcMain, type BrowserWindow } from 'electron'
 import { onChatEvent, onSessionsChanged, publishRemoteChange, publishSessionsChanged } from './chat-bus'
 import { forgetRead } from './read-sync'
+import { organizeSession, removeOutline } from './session-outline'
+import { forgetSearchEntry } from './session-search'
 import { statSync } from 'node:fs'
 import { resolve as resolvePath } from 'node:path'
 import {
@@ -473,10 +475,14 @@ function setSessionModel(sessionId: string, modelRef: string): boolean {
   return true
 }
 
-/** 归档 / 取消归档。进行中的对话不能归档（界面上已灰显，这里兜住点下去时回合才开始的情形）。 */
+/**
+ * 归档 / 取消归档。进行中的对话不能归档（界面上已灰显，这里兜住点下去时回合才开始的情形）。
+ * 归档后在后台整理会话纲要（session-outline.ts），以后搜索能按纲要命中；整理失败不影响归档。
+ */
 function setArchived(sessionId: string, archived: boolean): boolean {
   const ok = !(archived && busySessions.has(sessionId)) && setSessionArchived(sessionId, archived)
   if (ok) publishSessionsChanged()
+  if (ok && archived) void organizeSession(sessionId).catch((err) => console.warn('[chat] 归档后整理纲要失败', err))
   return ok
 }
 
@@ -503,6 +509,8 @@ function purgeSession(sessionId: string): void {
   removeSessionCheckpoints(sessionId)
   removeSessionSubagents(sessionId)
   forgetRead(sessionId)
+  removeOutline(sessionId)
+  forgetSearchEntry(sessionId)
   memberDispatches.delete(sessionId)
   pendingHandoffs.delete(sessionId)
   for (const [g, rec] of memberGroupDone) if (rec.mainId === sessionId) memberGroupDone.delete(g)

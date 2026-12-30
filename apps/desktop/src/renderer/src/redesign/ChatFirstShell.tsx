@@ -34,6 +34,7 @@ import { LiveConversation } from './Conversation'
 import { type SlashCommand, type ComposerPrefill, restoreToComposer } from './Composer'
 import { type EditorState, ProfileView, PersonaEditor } from './ProfileView'
 import { type SettingsInit, Settings } from './SettingsPane'
+import { useOutlineActions } from './session-outline'
 
 /**
  * 「对话优先」外壳（已接真实 store）。
@@ -577,6 +578,8 @@ export function ChatFirstShell(): React.JSX.Element {
       if (next !== null) renameSession(id, next)
     })()
   }
+  // 整理 / 查看会话纲要（行菜单与输入框 /outline）：纲要供列表搜索按内容命中，见 session-outline.tsx。
+  const outline = useOutlineActions(renameSession)
   // 右键归档：从列表移走，提示条带「撤销」。归档的是当前对话时右侧随之打开列表第一条（见 store.setArchived），
   // 撤销则把它重新打开。名字经 clipName 限长，随语言拼装。
   const archiveThread = (id: string, title: string): void => {
@@ -727,6 +730,8 @@ export function ChatFirstShell(): React.JSX.Element {
               onAddPersonaByChat={addPersonaByChat}
               onNewChatFromThread={newChatFromThread}
               onRenameThread={renameThread}
+              onOrganizeThread={(id, title) => void outline.organize(id, title)}
+              onViewOutlineThread={outline.view}
               onArchiveThread={archiveThread}
               onUnarchiveThread={(id) => setArchived(id, false)}
               onDeleteThread={deleteThread}
@@ -778,6 +783,12 @@ export function ChatFirstShell(): React.JSX.Element {
                 onDeleteClear={deleteCleared}
                 onDeleteTurns={deleteTurnsWithConfirm}
                 onClearContext={clearCurrentContext}
+                onOutline={() =>
+                  void outline.organize(
+                    currentSessionId,
+                    railSessions.find((s) => s.id === currentSessionId)?.title ?? ''
+                  )
+                }
                 archived={!!railSessions.find((s) => s.id === currentSessionId)?.archived}
                 onUnarchive={() => setArchived(currentSessionId, false)}
                 attention={sessionStates[currentSessionId]?.attention ?? false}

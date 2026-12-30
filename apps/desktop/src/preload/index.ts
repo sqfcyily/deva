@@ -36,7 +36,12 @@ import type {
   ChatStreamEvent,
   ContextUsage,
   ContextBreakdown,
-  MemberProgressGroup
+  MemberProgressGroup,
+  ChatOrganizeSessionRequest,
+  ChatOrganizeSessionResult,
+  SessionOutline,
+  SessionSearchHit,
+  SessionSearchResult
 } from '../shared/chat-protocol'
 
 /** 聊天 IPC 协议类型：与主进程共用 shared/chat-protocol.ts。 */
@@ -70,7 +75,12 @@ export type {
   ChatStreamEvent,
   ContextUsage,
   ContextBreakdown,
-  MemberProgressGroup
+  MemberProgressGroup,
+  ChatOrganizeSessionRequest,
+  ChatOrganizeSessionResult,
+  SessionOutline,
+  SessionSearchHit,
+  SessionSearchResult
 }
 
 /** 目录项（单层）。 */
@@ -840,6 +850,15 @@ const api = {
     /** 归档 / 取消归档并立即落库（不改顺序）；尚未建档的会话回 ok:false。 */
     setArchived: (req: { sessionId: string; archived: boolean }): Promise<{ ok: boolean }> =>
       ipcRenderer.invoke('chat:set-archived', req),
+    /** 搜索对话：标题、纲要、对话正文与工具调用线索（含已归档的对话）。 */
+    searchSessions: (query: string): Promise<SessionSearchResult> =>
+      ipcRenderer.invoke('chat:search-sessions', query),
+    /** 整理会话纲要（标题、主要做的事情、关键词），供搜索命中。 */
+    organizeSession: (req: ChatOrganizeSessionRequest): Promise<ChatOrganizeSessionResult> =>
+      ipcRenderer.invoke('chat:organize-session', req),
+    /** 取某对话已整理的纲要；没整理过回 null。 */
+    getOutline: (sessionId: string): Promise<SessionOutline | null> =>
+      ipcRenderer.invoke('chat:get-outline', sessionId),
     abort: (turnId: string): Promise<{ ok: true }> => ipcRenderer.invoke('chat:abort', turnId),
     /** 停止一个后台运行的子智能体（toolUseId = 其 Task 卡 id）；已结束 / 不存在回 ok:false。 */
     stopSubagent: (sessionId: string, toolUseId: string): Promise<{ ok: boolean }> =>
