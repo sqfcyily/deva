@@ -33,11 +33,20 @@ export interface SubagentRecord {
   system: string
   tools: ToolSpec[]
   messages: Message[]
+  /**
+   * 是否已收尾：一轮开跑前置 false 并立刻落盘，`runSubagentLoop` 的 finally 里（含中止 / 出错，只要结论交回
+   * 父轮）置 true 再落盘。**进程被杀 / 崩溃 / 断电时来不及写这一笔**，盘上就留着 done === false →
+   * 下次启动可揪出「上次没跑完」的子智能体（见 unfinishedSubagents）。旧记录没有这个字段，按已完成处理。
+   */
+  done?: boolean
   createdAt: number
   updatedAt: number
 }
 
-export type SubagentMeta = Pick<SubagentRecord, 'id' | 'agent' | 'description' | 'toolIds' | 'updatedAt'>
+export type SubagentMeta = Pick<SubagentRecord, 'id' | 'agent' | 'description' | 'toolIds' | 'updatedAt' | 'done'> & {
+  /** 已落盘的消息条数（「上次未跑完」的提醒只读索引，不解析 MB 级的记录文件）。 */
+  messages?: number
+}
 
 const MAX_PER_SESSION = 20
 /** 启动清扫：刚建的目录可能属于清扫开始后才新建的会话，留一小时宽限。 */
@@ -68,6 +77,11 @@ function recordFile(sessionId: string, id: string): string | null {
 const records = new Map<string, SubagentRecord>()
 const indexes = new Map<string, Map<string, SubagentMeta>>()
 const busy = new Set<string>()
+/**
+ * 已经提醒过模型的「未收尾」子智能体：只在内存里记，故每次启动最多提醒一次，免得模型一直不理、
+ * 每一轮都重复唠叨同一条。记录收尾（done 变 true）或删除后清掉，下次真断了还能再提。
+ */
+const notifiedUnfinished = new Set<string>()
 
 const key = (sessionId: string, id: string): string => `${sessionId}/${id}`
 
@@ -84,7 +98,9 @@ function loadIndex(sessionId: string): Map<string, SubagentMeta> {
   if (dir) {
     try {
       const list = JSON.parse(readFileSync(join(dir, INDEX_FILE), 'utf8')) as SubagentMeta[]
-      if (Array.isArray(list)) for (const m of list) if (m && typeof m.id === 'string') map.set(m.id, m)
+      // 老索引没有 done 字段：读入即归一成「已完成」（true），之后一律按 m.done === false 判未完成为准。
+      if (Array.isArray(list))
+        for (const m of list) if (m && typeof m.id === 'string') map.set(m.id, { ...m, done: m.done !== false })
     } catch {
       /* 无索引 / 损坏：视作空，记录文件留给清扫或下次覆盖 */
     }
@@ -117,6 +133,24 @@ export function getSubagentMeta(sessionId: string, id: string): SubagentMeta | u
   return loadIndex(sessionId).get(id)
 }
 
+/**
+ * 上次没收尾的子智能体：进程被杀 / 崩溃 / 断电时来不及在 finally 里写 done = true，索引里就留着
+ * done === false。返回这些索引条目（老记录没有 done 字段，已归一成已完成、不会被选中），
+ * 同一条在一次进程运行里只交出一次（交出即登记，见 notifiedUnfinished）。
+ * 只读索引不读记录文件——这里跑在用户发消息的路径上，不能去解析 MB 级的 sub-*.json。
+ */
+export function unfinishedSubagents(sessionId: string): SubagentMeta[] {
+  const out: SubagentMeta[] = []
+  for (const m of loadIndex(sessionId).values()) {
+    if (m.done !== false) continue
+    const k = key(sessionId, m.id)
+    if (notifiedUnfinished.has(k)) continue
+    notifiedUnfinished.add(k)
+    out.push(m)
+  }
+  return out
+}
+
 /** 读取完整记录（内存缓存优先，按需读盘）；不存在 / 已被清理 → undefined。 */
 export function loadSubagent(sessionId: string, id: string): SubagentRecord | undefined {
   if (!loadIndex(sessionId).has(id)) return undefined
@@ -127,6 +161,8 @@ export function loadSubagent(sessionId: string, id: string): SubagentRecord | un
   try {
     const rec = JSON.parse(readFileSync(file, 'utf8')) as SubagentRecord
     if (!rec || !Array.isArray(rec.messages)) return undefined
+    // 老记录没有 done 字段 → 按已完成处理（理由见 SubagentRecord.done）。
+    if (rec.done !== false) rec.done = true
     hydrateMessages(rec.messages)
     records.set(key(sessionId, id), rec)
     return rec
@@ -145,8 +181,13 @@ export function saveSubagent(rec: SubagentRecord): void {
     agent: rec.agent,
     description: rec.description,
     toolIds: [...rec.toolIds],
-    updatedAt: rec.updatedAt
+    updatedAt: rec.updatedAt,
+    // 是否收尾与已存消息条数：下一轮扫索引就能认出「上次没跑完」的子智能体，不必解析记录文件。
+    done: rec.done !== false,
+    messages: rec.messages.length
   })
+  // 这一次写完是「已收尾」→ 允许它以后再中断时重新被提醒（见 unfinishedSubagents）。
+  if (rec.done !== false) notifiedUnfinished.delete(key(rec.sessionId, rec.id))
   const file = recordFile(rec.sessionId, rec.id)
   if (file) {
     try {
@@ -163,6 +204,7 @@ export function saveSubagent(rec: SubagentRecord): void {
 
 function dropRecord(sessionId: string, id: string): void {
   records.delete(key(sessionId, id))
+  notifiedUnfinished.delete(key(sessionId, id))
   loadIndex(sessionId).delete(id)
   const file = recordFile(sessionId, id)
   if (file) {
