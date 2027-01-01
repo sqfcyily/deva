@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron'
-import { readFileSync, writeFileSync, renameSync } from 'fs'
+import { readFileSync, writeFileSync, renameSync, statSync } from 'fs'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 import { getDevaHome } from './config'
@@ -35,6 +35,12 @@ import {
 /** id → 任务（内存缓存，惰性载入）。 */
 const cache = new Map<string, TaskRecord>()
 let loaded = false
+/**
+ * 上次「载入 / 回写」时 tasks.json 的 mtimeMs（毫秒）。用来发现**外部手改**：用户（或别的进程）改了
+ * tasks.json 之后，若不重读，下一次 persist() 会把内存里的旧 Map 整份写回去、把手改的 prompt 覆盖掉
+ * （同 config.json 被运行中的 Deva 用内存旧值写回那个毛病）。见 refreshIfDiskChanged。
+ */
+let loadedMtimeMs = 0
 
 /** 广播用窗口取用器（registerTasksIpc 注入）。 */
 let getWin: (() => BrowserWindow | null) | null = null
@@ -48,16 +54,66 @@ function ensureLoaded(): void {
   if (loaded) return
   loaded = true
   try {
-    const raw = readFileSync(tasksFile(), 'utf8')
+    const file = tasksFile()
+    const raw = readFileSync(file, 'utf8')
     const parsed = JSON.parse(raw) as TasksFile
     if (parsed && Array.isArray(parsed.tasks)) {
       for (const t of parsed.tasks) {
         if (t && typeof t.id === 'string') cache.set(t.id, normalizeRecord(t))
       }
     }
+    // 记住本次读到的版本时间：后面据此判断文件有没有被外部改过（见 refreshIfDiskChanged）。
+    loadedMtimeMs = statSync(file).mtimeMs
   } catch {
     /* 首启无文件 / 解析失败 → 空表 */
   }
+}
+
+/**
+ * 磁盘变化检测（保护**外部手改** tasks.json）：每次读/改内存前先 stat 一下，文件的 mtime 与上次载入/回写时
+ * 不一致 → 整份重读、重建 cache（仍走 normalizeRecord 逐字段容错），绝不把内存旧值写回去盖掉用户的手改。
+ *
+ * 失败一律静默：文件不存在 / 读不了 → 保留现有 cache（首启的「无文件 = 空表」由 ensureLoaded 兜）；
+ * 解析失败（用户手改写坏了 JSON）→ 同样保留现有 cache：宁可暂时看不到手改，也不能把它当成空表、
+ * 在随后的 persist 里把文件抹成空。此时不更新 loadedMtimeMs，文件内容再变时会重试。
+ */
+function refreshIfDiskChanged(): void {
+  if (!loaded) {
+    ensureLoaded()
+    return
+  }
+  let mtimeMs: number
+  try {
+    mtimeMs = statSync(tasksFile()).mtimeMs
+  } catch {
+    return // 文件不存在 / 不可读 → 保留内存态
+  }
+  // 不完全等于就重读（不只是「更新了才读」）：恢复备份、复制工具保留旧 mtime 之类也会让时间回退。
+  if (mtimeMs === loadedMtimeMs) return
+  try {
+    const raw = readFileSync(tasksFile(), 'utf8')
+    const parsed = JSON.parse(raw) as TasksFile
+    if (!parsed || !Array.isArray(parsed.tasks)) return
+    const next = new Map<string, TaskRecord>()
+    for (const t of parsed.tasks) {
+      if (t && typeof t.id === 'string') next.set(t.id, normalizeRecord(t))
+    }
+    cache.clear()
+    for (const [id, t] of next) cache.set(id, t)
+    loadedMtimeMs = mtimeMs
+  } catch {
+    /* 读/解析失败 → 静默保留现有 cache */
+  }
+}
+
+/**
+ * 按磁盘重读一份（给调度器 / 界面用：知道文件被外部改过时主动追平，不必等到下一次 CRUD）。
+ * 实现就是把 mtime 记忆归零后走一遍变化检测，返回最新的任务列表。
+ */
+export function reloadTasksFromDisk(): TaskRecord[] {
+  loadedMtimeMs = 0
+  refreshIfDiskChanged()
+  return listTasks()
 }
 
 /** 逐字段容错，补齐可能缺失的运行期字段（向后兼容旧文件）。 */
@@ -84,6 +140,12 @@ function persist(): void {
     const tmp = `${file}.tmp`
     writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
     renameSync(tmp, file)
+    // 记住写完文件的 mtime：否则自己刚写的这份会被下一次调用当成「外部手改」又重读一遍。
+    try {
+      loadedMtimeMs = statSync(file).mtimeMs
+    } catch {
+      /* 拿不到 mtime（留旧值）→ 下次调用多一次无害的重读 */
+    }
   } catch {
     /* 落盘失败静默：内存态仍可用，下次成功保存即自愈 */
   }
@@ -117,25 +179,25 @@ function emitChanged(): void {
 
 /** 全部任务（按创建时间升序，稳定展示）。 */
 export function listTasks(): TaskRecord[] {
-  ensureLoaded()
+  refreshIfDiskChanged()
   return [...cache.values()].sort((a, b) => a.createdAt - b.createdAt)
 }
 
 export function getTask(id: string): TaskRecord | null {
-  ensureLoaded()
+  refreshIfDiskChanged()
   return cache.get(id) ?? null
 }
 
 /** 以某会话为任务对话的任务（没有则 null）。chat.ts 据此判断一轮定时运行属于哪个任务、绑定了哪个主对话。 */
 export function findTaskBySession(sessionId: string): TaskRecord | null {
-  ensureLoaded()
+  refreshIfDiskChanged()
   for (const t of cache.values()) if (t.sessionId === sessionId) return t
   return null
 }
 
 /** 绑定在某个主对话上的任务（见 TaskRecord.ownerSessionId）。 */
 export function tasksOwnedBy(ownerSessionId: string): TaskRecord[] {
-  ensureLoaded()
+  refreshIfDiskChanged()
   return [...cache.values()].filter((t) => t.ownerSessionId === ownerSessionId)
 }
 
@@ -154,7 +216,7 @@ function validOwner(sessionId: unknown, taskSessionId?: string): string | undefi
  * 返回改了几个任务。
  */
 export function releaseTasksOwnedBy(ownerSessionId: string): number {
-  ensureLoaded()
+  refreshIfDiskChanged()
   let n = 0
   for (const t of cache.values()) {
     if (t.ownerSessionId !== ownerSessionId) continue
@@ -191,7 +253,7 @@ function sanitizeAuth(auth: Partial<TaskAuthorization> | undefined): TaskAuthori
  * **不落项目**：sessionId 恒 `task-<id>`（chat-store safeId 白名单安全）。
  */
 export function createTask(input: TaskCreateInput): CreateTaskResult {
-  ensureLoaded()
+  refreshIfDiskChanged()
   if (!input || typeof input !== 'object') return { ok: false, error: 'invalid-input' }
   const title = (input.title || '').trim()
   const prompt = (input.prompt || '').trim()
@@ -244,7 +306,7 @@ export function createTask(input: TaskCreateInput): CreateTaskResult {
 
 /** 更新任务（部分字段）；日程/时区变更则重算 nextRunAt。找不到返回 null。 */
 export function updateTask(input: TaskUpdateInput): TaskRecord | null {
-  ensureLoaded()
+  refreshIfDiskChanged()
   const t = cache.get(input.id)
   if (!t) return null
   if (typeof input.title === 'string') t.title = input.title.trim() || t.title
@@ -299,7 +361,7 @@ export function updateTask(input: TaskUpdateInput): TaskRecord | null {
  * （正在跑的一轮由它中止），chat.ts 装载前退化为只删记录。
  */
 export function deleteTask(id: string): void {
-  ensureLoaded()
+  refreshIfDiskChanged()
   const t = cache.get(id)
   if (!t) return
   cache.delete(id)
@@ -318,7 +380,7 @@ export function setTaskSessionPurger(fn: ((sessionId: string) => void) | null): 
  * 空串 = 跟随全局默认（modelRef null）。不是任务对话 / 没变化则什么都不做。
  */
 export function syncTaskModel(sessionId: string, modelRef: string): void {
-  ensureLoaded()
+  refreshIfDiskChanged()
   const ref = modelRef || null
   for (const t of cache.values()) {
     if (t.sessionId !== sessionId) continue
@@ -336,7 +398,7 @@ export function syncTaskModel(sessionId: string, modelRef: string): void {
  * 仍挂着被删角色的对话（含任务改过角色、对话还停在旧角色的）改挂任务当前的角色。
  */
 export function reassignTaskPersona(from: string, to: string): void {
-  ensureLoaded()
+  refreshIfDiskChanged()
   if (from === to) return
   let changed = false
   let rebound = false
@@ -357,7 +419,7 @@ export function reassignTaskPersona(from: string, to: string): void {
  * once 已完成不允许被 active 复活（其 nextRunAt 恒 null，靠改日程才重生）。
  */
 export function setTaskStatus(id: string, status: TaskStatus): TaskRecord | null {
-  ensureLoaded()
+  refreshIfDiskChanged()
   const t = cache.get(id)
   if (!t) return null
   t.status = status
@@ -374,7 +436,7 @@ export function setTaskStatus(id: string, status: TaskStatus): TaskRecord | null
 
 /** 追加一条运行记录（有界环形，保留最近 MAX_RUNS_PER_TASK 条）。scheduler 触发后调用。 */
 export function appendRun(id: string, run: TaskRun): TaskRecord | null {
-  ensureLoaded()
+  refreshIfDiskChanged()
   const t = cache.get(id)
   if (!t) return null
   t.runs.push(run)
@@ -395,7 +457,7 @@ export function applyRunResult(
   result: { ok: boolean; aborted?: boolean },
   firedAt: number
 ): { task: TaskRecord; autoPausedError: boolean } | null {
-  ensureLoaded()
+  refreshIfDiskChanged()
   const t = cache.get(id)
   if (!t) return null
   const now = Date.now()
