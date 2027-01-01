@@ -1,9 +1,19 @@
 import { memo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Copy, Check } from 'lucide-react'
+import { Copy, Check, FolderOpen } from 'lucide-react'
 import { useI18n } from '../../i18n/i18n'
+import { useToast } from '../../components/ToastProvider'
+import { useChatState } from '../../store/chat'
+import { ContextMenu } from '../../redesign/ContextMenu'
+import {
+  classifyMarkdownHref,
+  decodeFileLinkHref,
+  encodeFileLinkHref,
+  formatPathForPlatform
+} from '../../../../shared/file-link'
 
 /**
  * 助手消息的 Markdown 渲染（GFM + 代码高亮），对齐 DeepSeek/Codex 观感。
@@ -77,10 +87,174 @@ function CodeBlock({
   )
 }
 
+/** 文件地址超链接：左键在系统文件资源管理器中打开/定位，右键弹出专属菜单（复制文件路径、在文件夹显示）。 */
+function FileLink({ path, children }: { path: string; children: ReactNode }): React.JSX.Element {
+  const { t } = useI18n()
+  const toast = useToast()
+  const { currentSessionId } = useChatState()
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const displayPath = formatPathForPlatform(path, window.deva?.platform ?? '')
+
+  const openInExplorer = (mode: 'open' | 'reveal'): void => {
+    void window.deva?.fs
+      ?.openLinkPath(path, { sessionId: currentSessionId, mode })
+      .catch(() => ({ ok: false, notFound: false }))
+      .then((r) => {
+        if (r && !r.ok) {
+          toast.show({
+            variant: 'error',
+            message: t(r.notFound ? 'chat.md.fileNotFound' : 'chat.md.openFailed')
+          })
+        }
+      })
+  }
+
+  const copyFilePath = (): void => {
+    void (async () => {
+      const resolved =
+        (await window.deva?.fs?.resolveLinkPath(path, currentSessionId).catch(() => null)) ??
+        displayPath
+      await window.deva?.clipboard
+        ?.writeText(resolved)
+        .catch(() => navigator.clipboard?.writeText(resolved))
+    })()
+  }
+
+  const onClick = (e: React.MouseEvent<HTMLAnchorElement>): void => {
+    e.preventDefault()
+    openInExplorer('open')
+  }
+
+  const onAuxClick = (e: React.MouseEvent<HTMLAnchorElement>): void => {
+    if (e.button === 1) {
+      e.preventDefault()
+      openInExplorer('open')
+    }
+  }
+
+  const onContextMenu = (e: React.MouseEvent<HTMLAnchorElement>): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({ x: e.clientX, y: e.clientY })
+  }
+
+  return (
+    <>
+      <a
+        href="#"
+        className="md-file-link"
+        title={displayPath}
+        onClick={onClick}
+        onAuxClick={onAuxClick}
+        onContextMenu={onContextMenu}
+      >
+        {children}
+      </a>
+      {menu &&
+        createPortal(
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            onClose={() => setMenu(null)}
+            items={[
+              {
+                label: t('chat.md.copyFilePath'),
+                icon: <Copy size={14} />,
+                onClick: copyFilePath
+              },
+              {
+                label: t('chat.md.showInFolder'),
+                icon: <FolderOpen size={14} />,
+                onClick: () => openInExplorer('reveal')
+              }
+            ]}
+          />,
+          document.body
+        )}
+    </>
+  )
+}
+
+/**
+ * 链接 URL 净化与分流：
+ *  - 正常外链（http/https/mailto 等）原样放行 → 走系统浏览器；
+ *  - 本地文件路径（file://、Windows 盘符、UNC、~/、绝对或相对路径）编为内部标记，交给 FileLink 走资源管理器；
+ *  - 危险或未知协议（javascript:/data: 等）一律清空。
+ */
+function transformUrl(url: string): string {
+  const classified = classifyMarkdownHref(url)
+  if (classified.kind === 'external') return classified.url
+  if (classified.kind === 'hash') return classified.href
+  if (classified.kind === 'file') return encodeFileLinkHref(classified.path)
+  return ''
+}
+
+interface MdastNode {
+  type: string
+  value?: string
+  url?: string
+  children?: MdastNode[]
+}
+
+const SKIP_AUTOLINK_TYPES = new Set([
+  'code',
+  'inlineCode',
+  'link',
+  'linkReference',
+  'definition',
+  'html'
+])
+const BARE_FILE_URL_RE = /file:\/\/[^\s<>()[\]"'`]+/gi
+const TRAILING_PUNCT_RE = /[.,;:!?。，、；：！？）)】》」』]+$/
+
+/** remark 插件：把正文里的裸 `file://...` 转成链接节点（与 remark-gfm 对 http(s):// 的行为一致）。 */
+function remarkFileLinks() {
+  const visit = (node: MdastNode): void => {
+    if (!node.children || SKIP_AUTOLINK_TYPES.has(node.type)) return
+    const next: MdastNode[] = []
+    let changed = false
+    for (const child of node.children) {
+      if (child.type === 'text' && typeof child.value === 'string' && /file:\/\//i.test(child.value)) {
+        const text = child.value
+        let last = 0
+        BARE_FILE_URL_RE.lastIndex = 0
+        let m: RegExpExecArray | null
+        while ((m = BARE_FILE_URL_RE.exec(text)) !== null) {
+          const raw = m[0]
+          const url = raw.replace(TRAILING_PUNCT_RE, '')
+          if (!url || url.length <= 'file://'.length) continue
+          if (m.index > last) next.push({ type: 'text', value: text.slice(last, m.index) })
+          next.push({ type: 'link', url, children: [{ type: 'text', value: url }] })
+          last = m.index + url.length
+          changed = true
+        }
+        if (last < text.length) next.push({ type: 'text', value: text.slice(last) })
+      } else {
+        visit(child)
+        next.push(child)
+      }
+    }
+    if (changed) node.children = next
+  }
+  return (tree: MdastNode): void => {
+    visit(tree)
+  }
+}
+
 /** 组件覆写表（模块级常量，稳定引用）。 */
 const components: Components = {
-  // 外链统一新窗口 → 主进程 windowOpenHandler 拦下并走系统浏览器；应用内不导航。
+  // 文件地址链接走文件资源管理器 + 定制右键菜单；普通外链新窗口 → 主进程 windowOpenHandler 走系统浏览器。
   a({ href, children }) {
+    const filePath = decodeFileLinkHref(href)
+    if (filePath !== null) {
+      return <FileLink path={filePath}>{children}</FileLink>
+    }
+    if (!href) {
+      return <span>{children}</span>
+    }
+    if (href.startsWith('#')) {
+      return <a href={href}>{children}</a>
+    }
     return (
       <a href={href} target="_blank" rel="noreferrer noopener">
         {children}
@@ -105,7 +279,7 @@ const components: Components = {
   }
 }
 
-const remarkPlugins: Options['remarkPlugins'] = [remarkGfm]
+const remarkPlugins: Options['remarkPlugins'] = [remarkGfm, remarkFileLinks]
 const rehypePlugins: Options['rehypePlugins'] = [[rehypeHighlight, { ignoreMissing: true }]]
 
 /** 渲染一段 Markdown。muted：思考块用弱化配色。 */
@@ -119,6 +293,7 @@ export const Markdown = memo(function Markdown({
   return (
     <div className={muted ? 'md md--muted' : 'md'}>
       <ReactMarkdown
+        urlTransform={transformUrl}
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
         components={components}
