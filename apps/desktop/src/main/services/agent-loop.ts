@@ -106,6 +106,7 @@ import {
 import { insertAttachmentChips, plainTaskText, subagentDisplayArgs } from './chat-display'
 import type { InsertDelivery } from './chat-inserts'
 import { skillDirNote } from './chat-prompts'
+import { dirRulesForToolCall, injectedDirRules } from './project-doc'
 import { type MemberToolResult } from './chat-members'
 import { baseDir } from './role-home'
 import { MOUNT_TOOL, runMountTool } from './workspace-mount'
@@ -1099,6 +1100,29 @@ async function runStepTools(run: LoopRun, st: ModelStep): Promise<LoopResult | n
       if (run.repeat.count >= REPEAT_STOP) run.stuckOn ??= { tool: tc.name, count: run.repeat.count }
       else if (run.repeat.count >= REPEAT_WARN) part.content += repeatReminder(tc.name, run.repeat.count)
     }
+  // 子目录 AGENTS.md 按需注入（JIT）：本步文件类工具成功返回后，把它所在目录到工作区根之间各级子目录的
+  // AGENTS.md 附在工具结果之后（一次一条 text part）。已注入过的不重复（扫历史里的 `⟦deva:dir-rule⟧<绝对路径>`
+  // 标记；压缩摘掉后扫不到 → 会重新注入）。不改 system，不占根文件额度；中止时不做。
+  if (!abortedHere) {
+    const seenDirRules = injectedDirRules(history)
+    const added: string[] = []
+    for (const tc of toolCalls) {
+      const part = resultParts.find(
+        (p): p is Extract<ContentPart, { type: 'tool_result' }> =>
+          p.type === 'tool_result' && p.toolUseId === tc.id
+      )
+      if (!part || part.isError) continue
+      const text = dirRulesForToolCall(tc.name, tc.args, ctx.workspaceRoot, seenDirRules)
+      if (!text) continue
+      // 同一步里好几个调用碰到同一目录：只附一次（把这次已附的路径也记进 seen）。
+      for (const ln of text.split('\n')) {
+        if (ln.startsWith('⟦deva:dir-rule⟧'))
+          seenDirRules.add(ln.slice('⟦deva:dir-rule⟧'.length).trim().toLowerCase())
+      }
+      added.push(text)
+    }
+    for (const t of added) resultParts.push({ type: 'text', text: t })
+  }
   // 期间结束的后台子智能体：通知附在本步工具结果之后（tool_result 在前），模型下一步即可看到。
   // 中止时不取，留给下一轮。
   const notices = abortedHere ? null : (args.takeNotices?.() ?? null)
