@@ -48,7 +48,7 @@ function accentStyle(accent?: string): CSSProperties | undefined {
 }
 
 export function ModelSettings(): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const dialog = useDialog()
   const {
     providers,
@@ -64,6 +64,7 @@ export function ModelSettings(): React.JSX.Element {
     addCustomProvider,
     applyPreset,
     removeProvider,
+    checkProviderModels,
     hasKey,
     setApiKey,
     secretsAvailable
@@ -93,6 +94,11 @@ export function ModelSettings(): React.JSX.Element {
   })
   // 令牌：切换服务商或重新拉取时作废在途的旧请求，避免结果错配
   const fetchTokenRef = useRef(0)
+  // 核对上游模型清单的结果（手动触发，不自动跑：每次都会打一次网络请求，且清单接口不一定可靠）
+  const [checkState, setCheckState] = useState<{
+    status: 'idle' | 'checking' | 'done' | 'fail'
+    text?: string
+  }>({ status: 'idle' })
 
   // 切换服务商：清空各类草稿与瞬态结果（避免跨服务商残留）
   useEffect(() => {
@@ -286,6 +292,40 @@ export function ModelSettings(): React.JSX.Element {
     if (!selectedProvider) return
     const v = selectedProvider.apiHost.trim().replace(/\/+$/, '')
     if (v !== selectedProvider.apiHost) updateProvider(selectedProvider.id, { apiHost: v })
+  }
+
+  /**
+   * 核对上游模型清单，给清单里没有的模型打标记。
+   *
+   * 用 setState 的 status 呈现四种结果——尤其是「核对失败」要说得具体，
+   * 否则用户会以为自己的模型全下线了，转头去删。所以每种失败都给不同文案。
+   */
+  const runCheckModels = async (): Promise<void> => {
+    if (!selectedProvider) return
+    setCheckState({ status: 'checking' })
+    const res = await checkProviderModels(selectedProvider.id)
+    if (!res.ok) {
+      const key =
+        res.reason === 'auth'
+          ? 'models.checkFailAuth'
+          : res.reason === 'network'
+            ? 'models.checkFailNetwork'
+            : res.reason === 'empty'
+              ? 'models.checkFailEmpty'
+              : 'models.checkFailUnsupported'
+      setCheckState({ status: 'fail', text: t(key) })
+      return
+    }
+    if (res.missing.length === 0 && res.restored.length === 0) {
+      setCheckState({ status: 'done', text: t('models.checkAllPresent') })
+      return
+    }
+    const parts: string[] = []
+    if (res.missing.length > 0)
+      parts.push(t('models.checkMissing').replace('{n}', String(res.missing.length)))
+    if (res.restored.length > 0)
+      parts.push(t('models.checkRestored').replace('{n}', String(res.restored.length)))
+    setCheckState({ status: 'done', text: parts.join('，') })
   }
 
   const startAddModel = (): void => {
@@ -522,6 +562,29 @@ export function ModelSettings(): React.JSX.Element {
             <div className="provider-warn">
               <AlertTriangle size={13} />
               {t('models.keyMissingWarn')}
+            </div>
+          )}
+
+          {/* 核对上游模型清单：只做提醒，不删模型。手动触发——每次是一次网络请求，清单接口也不一定靠得住。 */}
+          {selectedProvider.purpose !== 'decision' && (
+            <div className="provider-check">
+              <button
+                type="button"
+                className="provider-check__btn"
+                disabled={checkState.status === 'checking'}
+                onClick={() => void runCheckModels()}
+              >
+                {checkState.status === 'checking'
+                  ? t('models.checkModelsRunning')
+                  : t('models.checkModels')}
+              </button>
+              {checkState.text && (
+                <span
+                  className={`provider-check__text${checkState.status === 'fail' ? ' is-fail' : ''}`}
+                >
+                  {checkState.text}
+                </span>
+              )}
             </div>
           )}
 
@@ -789,6 +852,21 @@ export function ModelSettings(): React.JSX.Element {
                       {tg}
                     </span>
                   ))}
+                  {/* 失效提醒：上次核对上游清单时没找到它。只是提示，模型照旧可用，也不自动删除。 */}
+                  {mo.missingAt !== undefined && (
+                    <span
+                      className="model-row__missing"
+                      title={t('models.modelMissingHint').replace(
+                        '{when}',
+                        new Date(mo.missingAt).toLocaleDateString(
+                          locale === 'zh-CN' ? 'zh-CN' : 'en-US'
+                        )
+                      )}
+                    >
+                      <AlertTriangle size={13} />
+                      {t('models.modelMissing')}
+                    </span>
+                  )}
                   <div className="model-row__spacer" />
                   <button
                     className="icon-btn model-row__act"

@@ -19,6 +19,14 @@ export interface ModelDef {
   contextWindow?: number
   /** 每步输出上限（token，即 max_tokens）。缺省 = 自动（沿用引擎默认）。 */
   maxOutput?: number
+  /**
+   * 上次核对上游模型清单时，没在其中找到它的时刻（毫秒时间戳）。缺省 = 从未标记过。
+   *
+   * 只是提醒，不参与任何选择逻辑——模型照旧可用、照旧能被选中，由用户自己判断是否删除。
+   * 之所以带时间戳而不是布尔：隔几天再看，需要知道这是新发现还是很久以前就失效了。
+   * 清单里重新出现时会被清掉（见 store/models 的 checkProviderModels）。
+   */
+  missingAt?: number
 }
 
 // 协议适配器。前三者为对话/写作模型（LLM，走 streamChat）；'jev' 为决策模型厂商（TypeSafe·Jev），
